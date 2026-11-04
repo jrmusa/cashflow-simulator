@@ -23,6 +23,7 @@ function test(name, fn) {
 // 舊版（新增 VT / 美元定存之前）的配置：golden 回歸測試與既有行為測試都以此為準。
 var LEGACY_HOLDINGS = { "0050": 300, "006208": 330, "2887": 750.64, "KO": 256.56, "SGOV": 330, "備用金": 180 };
 var LEGACY_KO_USD = 80000;
+var LEGACY_SHARES_2887 = 176000;
 
 function runScenario(name, overrides) {
   var DEF = M.DEF;
@@ -46,7 +47,7 @@ function runScenario(name, overrides) {
     years: state.years !== undefined ? state.years : 10,
     loanYears: state.loanYears !== undefined ? state.loanYears : DEF.loanYears,
     reserveRate: state.reserveRate !== undefined ? state.reserveRate : DEF.reserveRate,
-    shares2887Base: state.shares2887Base !== undefined ? state.shares2887Base : DEF.shares2887Base,
+    shares2887Base: state.shares2887Base !== undefined ? state.shares2887Base : LEGACY_SHARES_2887,
     dividendPerShare2887: state.dividendPerShare2887 !== undefined ? state.dividendPerShare2887 : DEF.dividendPerShare2887,
     stockDividendPerShare2887: state.stockDividendPerShare2887 !== undefined ? state.stockDividendPerShare2887 : DEF.stockDividendPerShare2887,
     koUsdAmount: state.koUsdAmount !== undefined ? state.koUsdAmount : LEGACY_KO_USD,
@@ -60,33 +61,31 @@ function runScenario(name, overrides) {
 
 // 1. Default integrity
 test("DEF constants match reference exactly", function () {
-  assert.deepStrictEqual(Object.keys(M.DEF.holdings).sort(), ["0050", "006208", "2887", "KO", "SGOV", "VT", "美元定存", "備用金"].sort());
-  assert.strictEqual(M.DEF.holdings["0050"], 300);
-  assert.strictEqual(M.DEF.holdings["006208"], 330);
-  assert.strictEqual(M.DEF.holdings["2887"], 750.64);
-  assert.strictEqual(M.DEF.holdings["VT"], 200);
-  assert.strictEqual(M.DEF.holdings["SGOV"], 330);
-  assert.strictEqual(M.DEF.holdings["備用金"], 180);
-  assert.ok(Math.abs(M.DEF.holdings["KO"] - 200) < 0.01, "KO 約 200 萬台幣");
-  assert.strictEqual(M.DEF.koUsdAmount, 62363);
-  assert.strictEqual(M.DEF.usdDepositUsd, 30000);
+  assert.deepStrictEqual(Object.keys(M.DEF.holdings).sort(), ["0050", "006208", "2887", "KO", "SGOV", "美元定存", "備用金"].sort());
+  assert.strictEqual(M.DEF.holdings["0050"], 500);
+  assert.strictEqual(M.DEF.holdings["006208"], 500);
+  assert.ok(Math.abs(M.DEF.holdings["2887"] - 179000 * 42.65 / 10000) < 1e-9);
+  assert.strictEqual(M.DEF.holdings["SGOV"], 300);
+  assert.strictEqual(M.DEF.holdings["備用金"], 100);
+  assert.ok(Math.abs(M.DEF.holdings["美元定存"] - 44947 * 32.07 / 10000) < 1e-9);
+  assert.ok(Math.abs(M.DEF.holdings["KO"] - 60000 * 32.07 / 10000) < 1e-9, "KO 固定 6 萬美元");
+  var total = Object.keys(M.DEF.holdings).reduce(function (t, k) { return t + M.DEF.holdings[k]; }, 0);
+  assert.ok(Math.abs(total - 2500) < 0.01, "總配置 2500 萬，實際 " + total);
+  assert.strictEqual(M.DEF.koUsdAmount, 60000);
+  assert.strictEqual(M.DEF.usdDepositUsd, 44947);
   assert.strictEqual(M.DEF.usdDepositRate, 4);
-  assert.ok(Math.abs(M.DEF.holdings["美元定存"] - 30000 * 32.07 / 10000) < 1e-9);
-  assert.strictEqual(M.DEF.scen["中性"].vt, 6);
-  assert.strictEqual(M.DEF.scen["樂觀"].vt, 9);
   assert.strictEqual(M.DEF.fx, 32.07);
   assert.strictEqual(M.DEF.price2887, 42.65);
   assert.strictEqual(M.DEF.loanMonthly, 2.8999);
   assert.strictEqual(M.DEF.livingTarget, 120);
   assert.strictEqual(M.DEF.withdrawalRate, 4);
   assert.strictEqual(M.DEF.reserveRate, 1.8);
-  assert.strictEqual(M.DEF.shares2887Base, 176000);
+  assert.strictEqual(M.DEF.shares2887Base, 179000);
   assert.strictEqual(M.DEF.dividendPerShare2887, 1.0);
   assert.strictEqual(M.DEF.stockDividendPerShare2887, 0.1);
-  assert.strictEqual(M.DEF.koUsdAmount, 62363);
   assert.strictEqual(M.DEF.koPriceUsd, 91.05);
-  assert.deepStrictEqual(M.DEF.scen["樂觀"], { etf: 11, tw: 8, vt: 9, ko: 3, sgov: 3.65, callPricePerShare: 0.8 });
-  assert.deepStrictEqual(M.DEF.scen["中性"], { etf: 7, tw: 3, vt: 6, ko: 2, sgov: 3.0, callPricePerShare: 0.6 });
+  assert.deepStrictEqual(M.DEF.scen["樂觀"], { etf: 11, tw: 8, ko: 3, sgov: 3.65, callPricePerShare: 0.8 });
+  assert.deepStrictEqual(M.DEF.scen["中性"], { etf: 7, tw: 3, ko: 2, sgov: 3.0, callPricePerShare: 0.6 });
   assert.deepStrictEqual(Object.keys(M.DEF.scen), ["樂觀", "中性"]);
   assert.strictEqual(M.DEF.crash, undefined);
   assert.strictEqual(M.FXk, 10000);
@@ -128,7 +127,7 @@ test("withdrawal rate is always the configured rate, regardless of that year's r
     var rows = M.run({ withdrawalMode: "fixed",
       holdings: LEGACY_HOLDINGS, fx: M.DEF.fx, loanMonthly: M.DEF.loanMonthly,
       livingTarget: M.DEF.livingTarget, withdrawalRate: withdrawalRate, reserveRate: M.DEF.reserveRate,
-      shares2887Base: M.DEF.shares2887Base, dividendPerShare2887: M.DEF.dividendPerShare2887,
+      shares2887Base: LEGACY_SHARES_2887, dividendPerShare2887: M.DEF.dividendPerShare2887,
       stockDividendPerShare2887: M.DEF.stockDividendPerShare2887,
       koUsdAmount: LEGACY_KO_USD, koPriceUsd: M.DEF.koPriceUsd,
       scenario: { etf: pct, tw: 0, ko: 0, sgov: 0, callPricePerShare: 0 },
@@ -211,7 +210,7 @@ test("crash years only affect their configured year, KO gets 0.6x haircut only t
 // count (base + all whole shares accumulated so far) — so they compound and grow year over year.
 test("2887 dividend and stock dividend compound on the latest total share count", function () {
   var rows = runScenario("中性");
-  var base = M.DEF.shares2887Base;
+  var base = LEGACY_SHARES_2887;
   var divRate = M.DEF.dividendPerShare2887;
   var stockRate = M.DEF.stockDividendPerShare2887;
 
@@ -287,7 +286,7 @@ test("SGOV deficit is absorbed by 備用金 and SGOV clamps to 0", function () {
     holdings: Object.assign({}, LEGACY_HOLDINGS, { SGOV: 10, "備用金": 500 }),
     fx: M.DEF.fx, loanMonthly: M.DEF.loanMonthly, livingTarget: M.DEF.livingTarget,
     withdrawalRate: M.DEF.withdrawalRate, reserveRate: M.DEF.reserveRate,
-    shares2887Base: M.DEF.shares2887Base, dividendPerShare2887: M.DEF.dividendPerShare2887,
+    shares2887Base: LEGACY_SHARES_2887, dividendPerShare2887: M.DEF.dividendPerShare2887,
     stockDividendPerShare2887: M.DEF.stockDividendPerShare2887,
     koUsdAmount: LEGACY_KO_USD, koPriceUsd: M.DEF.koPriceUsd,
     scenario: M.DEF.scen["中性"],
@@ -308,7 +307,7 @@ test("備用金 interest capped at min(balance,100) and scales with configurable
       holdings: Object.assign({}, LEGACY_HOLDINGS, { "備用金": reserveBalance }),
       fx: M.DEF.fx, loanMonthly: M.DEF.loanMonthly, livingTarget: M.DEF.livingTarget,
       withdrawalRate: M.DEF.withdrawalRate, reserveRate: reserveRate,
-      shares2887Base: M.DEF.shares2887Base, dividendPerShare2887: M.DEF.dividendPerShare2887,
+      shares2887Base: LEGACY_SHARES_2887, dividendPerShare2887: M.DEF.dividendPerShare2887,
       stockDividendPerShare2887: M.DEF.stockDividendPerShare2887,
       koUsdAmount: LEGACY_KO_USD, koPriceUsd: M.DEF.koPriceUsd,
       scenario: M.DEF.scen["中性"],
@@ -334,7 +333,7 @@ test("reserve gap-filling only triggers when gap>0 and etfRet<-5%", function () 
   var positiveRows = M.run({ withdrawalMode: "fixed",
     holdings: LEGACY_HOLDINGS, fx: M.DEF.fx, loanMonthly: M.DEF.loanMonthly,
     livingTarget: M.DEF.livingTarget, withdrawalRate: M.DEF.withdrawalRate, reserveRate: M.DEF.reserveRate,
-    shares2887Base: M.DEF.shares2887Base, dividendPerShare2887: M.DEF.dividendPerShare2887,
+    shares2887Base: LEGACY_SHARES_2887, dividendPerShare2887: M.DEF.dividendPerShare2887,
     stockDividendPerShare2887: M.DEF.stockDividendPerShare2887,
     koUsdAmount: LEGACY_KO_USD, koPriceUsd: M.DEF.koPriceUsd,
     scenario: { etf: 3, tw: 0, ko: 0, sgov: 0, callPricePerShare: 0 },
@@ -432,7 +431,7 @@ test("default run() is 30 years with sequential year numbers", function () {
   var rows = M.run({ withdrawalMode: "fixed",
     holdings: LEGACY_HOLDINGS, fx: DEF.fx, loanMonthly: DEF.loanMonthly, livingTarget: DEF.livingTarget,
     withdrawalRate: DEF.withdrawalRate, withdrawalRate2887: DEF.withdrawalRate2887, withdrawalRateKo: DEF.withdrawalRateKo,
-    reserveRate: DEF.reserveRate, shares2887Base: DEF.shares2887Base, dividendPerShare2887: DEF.dividendPerShare2887,
+    reserveRate: DEF.reserveRate, shares2887Base: LEGACY_SHARES_2887, dividendPerShare2887: DEF.dividendPerShare2887,
     stockDividendPerShare2887: DEF.stockDividendPerShare2887, koUsdAmount: LEGACY_KO_USD, koPriceUsd: DEF.koPriceUsd,
     scenario: DEF.scen["中性"], crash: CRASH, pessimistic: false
   });
@@ -936,7 +935,8 @@ test("records: serialize → parse round-trips; parse accepts a bare array, skip
 });
 
 
-// ===== VT 與美元定存 =====
+// ===== 美元定存與新預設配置 =====
+var USD_DEP = 30000 * 32.07 / 10000; // 測試用美元定存（預設已為 0）
 function runDef(name, overrides) {
   var D = M.DEF;
   return M.run(Object.assign({
@@ -948,86 +948,90 @@ function runDef(name, overrides) {
     scenario: D.scen[name], pessimistic: false
   }, overrides || {}));
 }
+function withUsd(h) { return Object.assign({}, h || M.DEF.holdings, { "美元定存": USD_DEP }); }
 
-test("VT not withdrawn compounds at the scenario vt% (固定報酬)", function () {
-  var rows = runDef("中性", { livingTarget: 1, years: 3 });
-  assert.ok(Math.abs(rows[0].vt - 200 * 1.06) < 1e-9);
-  assert.ok(Math.abs(rows[2].vt - 200 * Math.pow(1.06, 3)) < 1e-9);
-  assert.strictEqual(rows[0].vtWd, 0);
+test("VT is gone: no VT holding, no VT scenario return, no VT row fields", function () {
+  assert.ok(!("VT" in M.DEF.holdings));
+  assert.ok(!("vt" in M.DEF.scen["中性"]) && !("vt" in M.DEF.scen["樂觀"]));
+  var r = runDef("中性", { years: 2 })[0];
+  ["vt", "vtWd", "wrVt", "vtRet"].forEach(function (k) { assert.ok(!(k in r), k); });
+  // 舊資料若仍帶 VT 部位，引擎不會把它當成提領池或計入現金流
+  var legacy = runDef("中性", { years: 1, livingTarget: 1, holdings: Object.assign({}, M.DEF.holdings, { VT: 200 }) })[0];
+  assert.ok(isFinite(legacy.net));
+});
+
+test("SGOV 300 covers 10 years of loan payments at 3% without touching 備用金", function () {
+  var rows = runDef("中性", { livingTarget: 1, years: 12 });
+  rows.forEach(function (r) { assert.ok(r.sgov >= 0); });
+  assert.ok(Math.abs(rows[9].res - 100) < 1e-9, "reserve untouched by the loan");
 });
 
 test("美元定存: interest = principal x 4% goes into living every year, principal unchanged while the target is met", function () {
-  var rows = runDef("中性", { livingTarget: 1, years: 3 });
-  var principal = M.DEF.holdings["美元定存"];
+  var rows = runDef("中性", { livingTarget: 1, years: 3, holdings: withUsd() });
   rows.forEach(function (r) {
-    assert.ok(Math.abs(r.usdInt - principal * 0.04) < 1e-9);
-    assert.ok(Math.abs(r.usd - principal) < 1e-9);
+    assert.ok(Math.abs(r.usdInt - USD_DEP * 0.04) < 1e-9);
+    assert.ok(Math.abs(r.usd - USD_DEP) < 1e-9);
     assert.strictEqual(r.usedUsd, 0);
   });
 });
 
-test("waterfall with VT: 2887 -> VT -> 0050+006208 -> KO, 備用金 then 美元定存 last", function () {
-  var rows = runDef("中性");
-  var seenVt = false;
+test("waterfall: 2887 -> 0050+006208 -> KO, then 備用金, 美元定存本金 last", function () {
+  var rows = runDef("中性", { livingTarget: 150, holdings: withUsd() });
+  var seenEtf = false;
   rows.forEach(function (x) {
-    if (x.vtWd > 1e-9) { seenVt = true; assert.ok(x.wr2887 >= 1 - 1e-9, "VT only after 2887 fully sold, yr" + x.yr); }
-    if (x.etfWd > 1e-9) assert.ok(x.vt < 1e-9 || x.vtWd > 0, "ETF only once VT is being/was drawn, yr" + x.yr);
+    if (x.etfWd > 1e-9) { seenEtf = true; assert.ok(x.wr2887 >= 1 - 1e-9 || x.s2887 < 1e-9, "ETF only after 2887 fully sold, yr" + x.yr); }
     if (x.koWd > 1e-9) assert.ok(x.wr >= 1 - 1e-9, "KO only after ETF capped, yr" + x.yr);
-    if (x.usedRes > 1e-9) assert.ok(x.wrKo >= 1 - 1e-9 || x.ko < 1e-9, "reserve only after every pool, yr" + x.yr);
+    if (x.usedRes > 1e-9 && !x.bear) assert.ok(x.wrKo >= 1 - 1e-9 || x.ko < 1e-9, "reserve only after every pool, yr" + x.yr);
     if (x.usedUsd > 1e-9) assert.ok(x.res < 1e-9, "美元定存本金 only after 備用金 is empty, yr" + x.yr);
     if (x.shortfall > 1e-6) assert.ok(x.res < 1e-9 && x.usd < 1e-9, "shortfall only when reserve and 美元定存 are empty, yr" + x.yr);
   });
-  assert.ok(seenVt, "VT is eventually withdrawn in a 30-year neutral run");
+  assert.ok(seenEtf);
 });
 
 test("美元定存 principal is spent only after 備用金, then interest shrinks with it", function () {
-  var rows = runDef("中性", { livingTarget: 3000, years: 4 });
+  var rows = runDef("中性", { livingTarget: 6000, years: 4, holdings: withUsd() });
   var r = rows[0];
   assert.ok(r.usedRes > 0);
-  assert.ok(r.usedUsd > 0 && r.usd < 1e-9, "tiny deposit fully used when the target is huge");
-  assert.ok(rows[1].usdInt < 1e-9, "no principal -> no interest next year");
+  assert.ok(r.usedUsd > 0 && r.usd < 1e-9);
+  assert.ok(rows[1].usdInt < 1e-9);
 });
 
-test("new default allocation: finite, non-negative and net > 0 in year 1 for both scenarios", function () {
+test("new default allocation: finite, non-negative, 月10萬 met for 30 years in both fixed scenarios", function () {
   ["樂觀", "中性"].forEach(function (n) {
     var rows = runDef(n);
     assert.strictEqual(rows.length, 30);
     rows.forEach(function (r) {
-      ["vt", "usd", "ko", "s2887", "etf", "res", "sgov", "net", "living"].forEach(function (k) {
+      ["usd", "ko", "s2887", "etf", "res", "sgov", "net", "living"].forEach(function (k) {
         assert.ok(isFinite(r[k]), n + " yr" + r.yr + " " + k);
       });
-      assert.ok(r.vt >= -1e-9 && r.usd >= -1e-9);
+      assert.ok(r.shortfall < 0.05, n + " yr" + r.yr + " shortfall " + r.shortfall);
     });
-    assert.ok(rows[0].net > 1500);
   });
 });
 
-test("pools with no holdings are skipped (legacy holdings without VT / 美元定存 behave as before)", function () {
+test("pools with no holdings are skipped (legacy holdings without 美元定存 behave as before)", function () {
   var rows = runTarget("中性", { livingTarget: 6000, years: 2 });
-  assert.strictEqual(rows[0].vtWd, 0);
   assert.strictEqual(rows[0].usdInt, 0);
   assert.strictEqual(rows[0].usedUsd, 0);
 });
 
-test("records: new default allocation row stores VT and 美元定存 values (value, interest) and round-trips", function () {
-  var row = runDef("樂觀")[0];
+test("records: rows store 美元定存 value / interest and round-trip; VT fields are no longer recorded", function () {
+  var row = runDef("樂觀", { holdings: withUsd() })[0];
   var rec = R.snapshot(row, 2026, "t");
-  assert.ok(rec.values.vt > 200, "VT 值（含第 1 年成長）");
-  assert.ok(Math.abs(rec.values.usd - M.DEF.holdings["美元定存"]) < 1e-9);
-  assert.ok(Math.abs(rec.values.usdInt - M.DEF.holdings["美元定存"] * 0.04) < 1e-9);
-  ["vtWd", "usedUsd"].forEach(function (k) { assert.ok(k in rec.values, k); });
+  assert.ok(Math.abs(rec.values.usd - USD_DEP) < 1e-9);
+  assert.ok(Math.abs(rec.values.usdInt - USD_DEP * 0.04) < 1e-9);
+  assert.ok("usedUsd" in rec.values);
+  assert.ok(!("vt" in rec.values) && !("vtWd" in rec.values));
+  assert.ok(!R.FIELDS.some(function (f) { return f.key === "vt" || f.key === "vtWd"; }));
   var back = R.parse(R.serialize(R.upsert([], rec)));
   assert.deepStrictEqual(back.records[0].values, rec.values);
-  ["vt", "usd", "usdInt", "vtWd", "usedUsd"].forEach(function (k) {
-    assert.ok(R.FIELDS.some(function (f) { return f.key === k; }), k + " in FIELDS");
-  });
 });
 
-test("records: an old record saved before VT / 美元定存 existed loads with those fields as 0", function () {
-  var old = JSON.stringify({ app: "現金流製造機", version: 1, records: [{ year: 2025, savedAt: "t", scenario: "樂觀", values: { net: 1234, living: 100 } }] });
+test("records: old files (saved with VT, or before 美元定存) load cleanly — VT dropped, missing fields 0", function () {
+  var old = JSON.stringify({ app: "現金流製造機", version: 1, records: [{ year: 2025, savedAt: "t", scenario: "樂觀", values: { net: 1234, living: 100, vt: 210, vtWd: 5 } }] });
   var back = R.parse(old);
   assert.strictEqual(back.records[0].values.net, 1234);
-  assert.strictEqual(back.records[0].values.vt, 0);
+  assert.ok(!("vt" in back.records[0].values) && !("vtWd" in back.records[0].values));
   assert.strictEqual(back.records[0].values.usd, 0);
 });
 

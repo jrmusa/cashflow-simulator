@@ -17,7 +17,6 @@
   var FIELDS = [
     { key: "targetMonthly", label: "月生活費目標", group: "cash", decimals: 2 },
     { key: "wd2887", label: "2887 提領", group: "cash", decimals: 1 },
-    { key: "vtWd", label: "VT 提領", group: "cash", decimals: 1 },
     { key: "etfWd", label: "0050+006208 提領", group: "cash", decimals: 1 },
     { key: "koWd", label: "KO 提領", group: "cash", decimals: 1 },
     { key: "div2887", label: "2887 現金股利", group: "cash", decimals: 1 },
@@ -30,7 +29,6 @@
     { key: "shortfall", label: "未達標缺口", group: "cash", decimals: 1 },
     { key: "loanPay", label: "SGOV→還貸", group: "cash", decimals: 1 },
     { key: "etf", label: "ETF 值", group: "asset", decimals: 0 },
-    { key: "vt", label: "VT 值", group: "asset", decimals: 0 },
     { key: "ko", label: "KO 值", group: "asset", decimals: 0 },
     { key: "koContracts", label: "KO 口數", group: "asset", decimals: 0 },
     { key: "s2887", label: "2887 值", group: "asset", decimals: 0 },
