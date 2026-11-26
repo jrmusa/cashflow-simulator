@@ -21,7 +21,7 @@
       </button>
     </div>
   </div>
-  <p class="small">每季更新一次：把當時的市值、匯率、KO 美元部位（總投入金額，每股市價自動即時抓取）、兩情境的每口報價填進去，多年推演（預設 30 年、通膨 2%）與淨值走勢圖會即時重算。輸入會自動記在本機瀏覽器，下次打開接著用。單位：新台幣萬元。</p>
+  <p class="small">每季更新一次：把當時的市值、匯率、SPCX 美元部位（總投入金額，每股市價自動即時抓取）、BND 市值、兩情境的每口報價填進去，多年推演（預設 30 年、通膨 2%）與淨值走勢圖會即時重算。輸入會自動記在本機瀏覽器，下次打開接著用。單位：新台幣萬元。</p>
 </header>
 
 <main class="tab-panels">
@@ -52,7 +52,7 @@
 
     <div class="grouped-card">
       <div class="subsection-header">
-        <h3>KO｜Covered Call</h3>
+        <h3>SPCX（SpaceX）｜Covered Call</h3>
         <p class="small">市值＝總投入金額 × 匯率，留倉成長；每股市價即時自動抓取（Finnhub），口數由「總投入金額 ÷ 即時市價 ÷ 100」無條件捨去自動算出。每口報價（選擇權市場慣例：報價為每股價格）於「情境假設」頁依情境設定，口數 × 100股 × 報價即為月收入，供生活費使用。</p>
       </div>
       <div class="field-grid" id="koInputs"></div>
@@ -61,17 +61,17 @@
     <div class="grouped-card">
       <div class="subsection-header">
         <h3>SGOV｜還貸專款</h3>
-        <p class="small">殖利息收入扣除每年還貸金額；不足由備用金補足，不進生活費。貸款年限可設定，超過年限後不再還貸。</p>
+        <p class="small">殖利息收入扣除每年還貸金額，不進生活費。SGOV 用完、不夠還貸時，<strong>先賣 BND 還貸</strong>；BND 也賣完才由備用金補，仍不足才依序賣 2887 → 0050+006208 → SPCX。貸款年限可設定，超過年限後不再還貸。</p>
       </div>
       <div class="field-grid" id="sgovInputs"></div>
     </div>
 
     <div class="grouped-card">
       <div class="subsection-header">
-        <h3>美元定存｜利息與最後防線</h3>
-        <p class="small">市值＝本金(美元) × 匯率（自動計算）；每年利息（本金 × 年利率，固定不隨情境變動）全數撥入生活費，本金不複利。當所有投資池與備用金都用完仍不足時，才會動用美元定存本金（以固定匯率換算，不計匯差）。</p>
+        <h3>BND｜債券 ETF</h3>
+        <p class="small">兩個用途：① SGOV 不夠還貸時賣 BND 還貸；② 提領池：<strong>前一年度大盤（0050+006208）報酬為負</strong>時，當年優先賣 BND 當生活費（避免在股票下跌後賣股）；否則照原順序賣股票，股票都賣完才動用 BND。③ <strong>每年年底檢視債券比例</strong>：BND 至少要佔股債部位（0050+006208+2887+SPCX+BND）的「債券最低比例」（預設 20%），不足的部分依賣股順序（2887 → 0050+006208 → SPCX）賣股票轉進 BND，剛好補到下限；設為 0 即關閉。結果頁「資產與淨值推演」表的「BND 比例」「股→債 再平衡」兩欄會顯示每年的比例與轉入金額。報酬為含息總報酬（利息留在部位內），以新台幣計、不計匯差。</p>
       </div>
-      <div class="field-grid" id="usdInputs"></div>
+      <div class="field-grid" id="bndInputs"></div>
     </div>
 
     <div class="grouped-card">
@@ -93,20 +93,35 @@
 
   <section class="tab-panel" id="panel-withdrawal" data-tab="withdrawal">
     <h2 class="section-title">提領設定</h2>
-    <p class="small">提領順序：依「報酬由低到高」的順序提領：先賣 <strong>2887</strong>，領光仍不足再賣 <strong>0050+006208</strong>，再來是 <strong>KO</strong>（含 covered call 收入，報酬最高），<strong>備用金</strong>與<strong>美元定存本金</strong>是最後手段（熊市年例外：改為備用金優先，見下方「熊市提領規則」）。提領率不再手動設定，而是由每年的「月生活費目標」反推出<strong>目標提領率</strong>（已扣除 2887 現金股利、KO covered call、備用金利息），顯示在「結果」頁表格。每月月初先提領、剩餘部位才賺當月報酬。</p>
+    <p class="small">提領順序：依「報酬由低到高」的順序提領：先賣 <strong>2887</strong>，領光仍不足再賣 <strong>0050+006208</strong>，再來是 <strong>SPCX</strong>（含 covered call 收入），股票都賣完才賣 <strong>BND</strong>；<strong>備用金</strong>是最後手段。例外：前一年度大盤下跌時改為 <strong>BND 優先</strong>（見下方「債券優先規則」）；熊市年改為備用金優先（見「熊市提領規則」）。提領率不再手動設定，而是由每年的「月生活費目標」反推出<strong>目標提領率</strong>（已扣除 2887 現金股利、SPCX covered call、備用金利息），顯示在「結果」頁表格。每月月初先提領、剩餘部位才賺當月報酬。</p>
 
     <div class="grouped-card">
       <div class="subsection-header">
         <h3>生活費目標與通膨</h3>
-        <p class="small">第 1 年生活費 = 月生活費目標 × 12，之後每年乘上 (1 + 通膨率)。若不提領就已達標，目標提領率為 0%；2887 提領到 100% 仍不足時，依序由 0050+006208、KO（賣出後口數縮減，covered call 收入同步下降）補足，再來才動用備用金，最後是美元定存本金；全部用完仍不足才會出現「未達標缺口」。</p>
+        <p class="small">第 1 年生活費 = 月生活費目標 × 12，之後每年乘上 (1 + 通膨率)。若不提領就已達標，目標提領率為 0%；2887 提領到 100% 仍不足時，依序由 0050+006208、SPCX（賣出後口數縮減，covered call 收入同步下降）、BND 補足，最後動用備用金；全部用完仍不足才會出現「未達標缺口」。</p>
       </div>
       <div class="field-grid" id="withdrawalInputs"></div>
     </div>
 
     <div class="grouped-card">
       <div class="subsection-header">
+        <h3>GK 動態提領（Guyton-Klinger 護欄）</h3>
+        <p class="small">FIRE 族常用的動態提領法（Guyton 與 Klinger，2006）：不再每年固定照通膨加生活費，而是看<strong>提領率 = 當年生活費 ÷ 可提領資產</strong>（0050+006208、2887、SPCX、BND、備用金；SGOV 是還貸專款不計入）。第 1 年生活費 = 月生活費目標 × 12，算出<strong>初始提領率</strong>，之後每年依序套用：① <strong>通膨規則</strong>：照通膨調高生活費，但前一年投資組合報酬為負、且提領率已高於初始時，今年不調（凍結）；② <strong>資本保存規則</strong>：提領率比初始高出上護欄（預設 20%）→ 生活費減少 10%，最後 15 年不再減；③ <strong>繁榮規則</strong>：提領率比初始低過下護欄（預設 20%）→ 生活費增加 10%。代價是行情差時要少花，建議把旅遊、娛樂等彈性支出交給 GK 調整。結果頁表格會顯示每年的 GK 調整與提領率。關閉後，每年生活費只隨通膨成長。不論開關與否，前一年大盤（0050+006208）下跌時都會先賣 BND（見下方「債券優先規則」）。</p>
+      </div>
+      <div class="field-grid" id="gkInputs"></div>
+    </div>
+
+    <div class="grouped-card">
+      <div class="subsection-header">
+        <h3>債券優先規則</h3>
+        <p class="small">每年年初看<strong>前一年度大盤報酬</strong>（以 0050+006208 的年報酬代表）：若為負，當年先賣 <strong>BND</strong> 支應生活費，BND 賣完仍不足才照原順序賣 2887 → 0050+006208 → SPCX；若為 0 或正數，就照原本的賣股順序。<strong>不論 GK 動態提領是否啟用都一樣</strong>：GK 只決定當年要領多少生活費，這條規則決定先賣哪一個標的。第 1 年沒有已知的前一年，一律先賣股票。樂觀、中性情境的大盤每年固定上漲，因此只有「歷史推演」會遇到；表格中以 📉 標示 BND 優先的年份。注意：下跌年賣掉的 BND 就不能再拿來還貸，之後 SGOV 用完時可能改由備用金或賣股還貸（表格「賣股→還貸」欄）。</p>
+      </div>
+    </div>
+
+    <div class="grouped-card">
+      <div class="subsection-header">
         <h3>熊市提領規則</h3>
-        <p class="small">每年年初檢查 0050+006208 的報酬指數（不受提領影響）：若距歷史高點已下跌達門檻（預設 20%），當年改為<strong>備用金優先</strong>提領，避免在低點賣股；備用金用完才照原順序賣 2887 → 0050+006208 → KO。等 ETF 回到高點（創新高）的那年年初，從 0050+006208 賣出，把熊市期間用掉的備用金補回（不超過原始金額）。此規則同時套用在樂觀、中性與歷史推演三個情境；但樂觀、中性的每年報酬固定為正數（例如 ETF 每年 +7%），永遠不會跌到距高點 20%，所以實際上不會觸發，只有「歷史推演」會遇到熊市年。表格中以 🐻 標示熊市年。設為 0 即關閉。</p>
+        <p class="small">每年年初檢查 0050+006208 的報酬指數（不受提領影響）：若距歷史高點已下跌達門檻（預設 20%），當年改為<strong>備用金優先</strong>提領，避免在低點賣股；若當年同時是 BND 優先，順序為 BND → 備用金 → 股票。備用金用完才照原順序賣股。等 ETF 回到高點（創新高）的那年年初，從 0050+006208 賣出，把熊市期間用掉的備用金補回（不超過原始金額）。此規則同時套用在樂觀、中性與歷史推演三個情境；但樂觀、中性的每年報酬固定為正數，永遠不會跌到距高點 20%，所以實際上不會觸發，只有「歷史推演」會遇到熊市年。表格中以 🐻 標示熊市年。設為 0 即關閉。</p>
       </div>
       <div class="field-grid" id="bearInputs"></div>
     </div>
@@ -124,17 +139,17 @@
     <h2 class="section-title">2. 情境假設</h2>
     <div class="table-scroll">
       <table id="scenTable">
-        <tr><th>情境</th><th>ETF年報酬%</th><th>2887報酬%<br>(含股利)</th><th>KO淨漲%</th><th>SGOV殖利%</th><th>每口價格/月</th></tr>
+        <tr><th>情境</th><th>ETF年報酬%</th><th>2887報酬%<br>(含股利)</th><th>SPCX淨漲%</th><th>BND年報酬%<br>(含息)</th><th>SGOV殖利%</th><th>每口價格/月</th></tr>
       </table>
     </div>
-    <p class="small">歷史參考（年化總報酬）：0050／006208 成立以來約 10%、近 5 年遠高於此（台積電行情）→ 中性 7%、樂觀 11%；2887 含股利，盈餘殖利率約 6.6% → 中性 3%、樂觀 8%（偏保守）；KO 近 20 年約 10.7%、近 10 年 11.6%（含股息 3.4%）→ 淨漲中性 2%、樂觀 3%，另加 covered call 權利金；SGOV 長期短天期美債約 3%、現況 3.65%。</p>
-    <p class="small">情境中的報酬%皆為含股利的總報酬。2887 的現金股利會撥入生活費，因此其市值成長＝總報酬 − 現金股利（配股留在部位內，不另外扣除）。</p>
+    <p class="small">歷史參考（年化總報酬）：0050／006208 成立以來約 10%、近 5 年遠高於此（台積電行情）→ 中性 7%、樂觀 11%；2887 含股利，盈餘殖利率約 6.6% → 中性 3%、樂觀 8%（偏保守）；SPCX 2026/6 才上市（IPO 價 135 美元），沒有長期歷史可參考，淨漲與每口權利金目前沿用原 KO 的保守假設（中性 2%、樂觀 3%），請依自己的看法調整；BND 30 天 SEC 殖利率約 4.1–4.5%、2008 年以來年化約 2% → 中性 3.5%、樂觀 4.5%；SGOV 長期短天期美債約 3%、現況 3.65%。</p>
+    <p class="small">情境中的報酬%皆為含股利的總報酬。2887 的現金股利會撥入生活費，因此其市值成長＝總報酬 − 現金股利（配股留在部位內，不另外扣除）。BND 的利息留在部位內（含息總報酬）。</p>
     <p class="small">提領後生活費若仍不足，缺口由備用金補到目標；備用金也用完才會出現「未達標缺口」。</p>
-    <p class="small"><strong>歷史推演</strong>：把 2004–2025 年共 22 年的真實年報酬（0050 含息、2887 含息、KO 股價淨漲）隨機打亂，每年抽一個歷史年份（同一年三檔一起抽，保留連動），每 22 年內每個年份只用一次。為了排除不合理的組合，任何連續 10 年的年化報酬都必須介於真實歷史中「最差 10 年」與「最好 10 年」之間，且同一檔最多連續下跌 3 年。SGOV 殖利率與 KO 每口價格沿用中性情境。可在「結果」頁按「重新隨機配置」換一組。</p>
+    <p class="small"><strong>歷史推演</strong>：把 2004–2025 年共 22 年的真實年報酬（0050 含息、2887 含息、BND 含息、SPCX 以 KO 股價淨漲代替）隨機打亂，每年抽一個歷史年份（同一年各檔一起抽，保留連動，例如 2008 年股票大跌、債券上漲），每 22 年內每個年份只用一次。為了排除不合理的組合，任何連續 10 年的年化報酬都必須介於真實歷史中「最差 10 年」與「最好 10 年」之間，且同一檔最多連續下跌 3 年。BND 2019 年以前以其追蹤的美國綜合債券指數代替。SGOV 殖利率與每口價格沿用中性情境。可在「結果」頁按「重新隨機配置」換一組。</p>
     <div class="grouped-card">
       <div class="subsection-header">
-        <h3>歷史推演｜KO 漲幅上限</h3>
-        <p class="small">KO 每月賣出 covered call，大漲時股票會被以履約價買走，賺不到全部漲幅。歷史推演中，KO 每年淨漲超過上限的部分不計（下跌照算）。預設 8%：套用後 2004–2025 年化淨漲約 1.5%，接近中性情境的 2%；設為 100% 等於不設限。</p>
+        <h3>歷史推演｜SPCX 漲幅上限</h3>
+        <p class="small">SPCX 每月賣出 covered call，大漲時股票會被以履約價買走，賺不到全部漲幅。歷史推演中，每年淨漲超過上限的部分不計（下跌照算）。SPCX 沒有歷史資料，暫以 KO 2004–2025 的淨漲代替；預設 8% 時年化約 1.5%。設為 100% 等於不設限。</p>
       </div>
       <div class="field-grid" id="histInputs"></div>
     </div>
@@ -144,30 +159,8 @@
     </div>
   </section>
 
-  <section class="tab-panel" id="panel-database" data-tab="database">
-    <h2 class="section-title">4. 資料庫</h2>
-    <p class="small">每次在「結果」頁按「記錄」，就會把當時樂觀情境第 1 年的結果存成一列（每個年份一列，不可重複），並寫入 JSON 檔。</p>
-    <div class="grouped-card db-toolbar">
-      <p class="small db-status" id="dbStatus"></p>
-      <div class="btn-row">
-        <button type="button" class="btn btn-primary" id="btn-db-load"><span aria-hidden="true">📂</span> 讀檔</button>
-        <button type="button" class="btn btn-secondary btn-destructive" id="btn-db-reset"><span aria-hidden="true">🗑️</span> 重置資料</button>
-      </div>
-    </div>
-    <div id="dbTable"></div>
-    <div class="chart-wrap db-chart-wrap" id="dbChartWrap">
-      <canvas id="dbChart"></canvas>
-    </div>
-  </section>
-
   <section class="tab-panel" id="panel-results" data-tab="results">
-    <div class="results-title-row">
-      <h2 class="section-title">3. 結果</h2>
-      <button type="button" class="btn btn-primary record-btn" id="btn-record">
-        <span aria-hidden="true">📒</span>記錄
-      </button>
-    </div>
-    <p class="small record-hint">按「記錄」會把下方<strong>樂觀情境第 1 年</strong>的「各投資池對應現金流」與「資產與淨值推演」存成一列，可在「資料庫」頁查看。</p>
+    <h2 class="section-title">3. 結果</h2>
     <div class="grouped-card hist-card" id="histCard">
       <div class="hist-card__head">
         <div class="hist-card__text">
@@ -179,13 +172,14 @@
         </button>
       </div>
       <div class="hist-strip" id="histStrip" aria-label="每年抽到的歷史年份"></div>
-      <p class="small hist-card__note">每格為推演的第 N 年抽到的歷史年份，顏色代表該年 0050 漲跌。點格子可看三檔報酬。</p>
+      <p class="small hist-card__note">每格為推演的第 N 年抽到的歷史年份，顏色代表該年 0050 漲跌。點格子可看各檔報酬。</p>
     </div>
     <div class="cards" id="cards"></div>
     <div class="chart-wrap">
       <canvas id="chart"></canvas>
     </div>
-    <p class="small" style="margin-top:1em">現金流分工：<strong>0050+006208 / 2887</strong> 依每年「目標提領率」（由通膨調整後的生活費目標反推）統一提領、<strong>2887</strong> 現金股利、<strong>KO</strong> covered call、<strong>美元定存</strong>利息共同供生活費；<strong>備用金</strong>依設定利率生息平時補貼、生活費目標達不到時補足缺口；<strong>SGOV</strong> 為專款，每年約 34.8 萬只用來還貸（於貸款年限內）不進生活費。KO 本身配息與 2887 股票股利均留倉再投入，不列入生活費。</p>
+    <p class="small chart-note">實線為淨值（左軸，萬）；虛線為每月提領金額，即當年生活費合計 ÷ 12 的月平均（右軸，萬/月；滑過可看全年合計）。啟用 GK 時虛線會隨護欄規則上下調整。</p>
+    <p class="small" style="margin-top:1em">現金流分工：<strong>2887 / 0050+006208 / SPCX / BND</strong> 依每年「目標提領率」（由通膨調整後的生活費目標反推）依序提領（前一年大盤下跌時 BND 優先，表格以 📉 標示）、<strong>2887</strong> 現金股利、<strong>SPCX</strong> covered call共同供生活費；<strong>備用金</strong>依設定利率生息平時補貼、生活費目標達不到時補足缺口；<strong>SGOV</strong> 為專款，每年約 34.8 萬只用來還貸（於貸款年限內）不進生活費，用完後由 <strong>BND</strong> 接手還貸。2887 股票股利留倉再投入，不列入生活費。</p>
     <div id="tables"></div>
   </section>
 
@@ -212,17 +206,11 @@
     <span class="tab-bar__icon" aria-hidden="true">📈</span>
     <span class="tab-bar__label">結果</span>
   </button>
-  <button class="tab-bar__item" data-tab="database" aria-selected="false" aria-controls="panel-database">
-    <span class="tab-bar__icon" aria-hidden="true">🗂️</span>
-    <span class="tab-bar__label">資料庫</span>
-  </button>
 </nav>
 
 <script src="js/withdrawal.js"></script>
 <script src="js/history.js"></script>
 <script src="js/model.js"></script>
 <script src="js/app.js"></script>
-<script src="js/records.js"></script>
-<script src="js/database.js"></script>
 </body>
 </html>

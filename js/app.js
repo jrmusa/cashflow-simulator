@@ -7,9 +7,11 @@
   var SCEN_COLORS = { "樂觀": "#34C759", "中性": "#8E8E93", "歷史推演": "#0A84FF" };
   var HOLDING_COLORS = ["#0A84FF", "#34C759", "#FF9F0A", "#64D2FF", "#FF375F", "#5E5CE6", "#BF5AF2", "#8E8E93"];
 
-  // KO 每股市價即時報價（Finnhub 免費額度）。Key 綁定固定網域使用，屬公開唯讀報價 API。
+  // 美股 covered call 標的（2026-11 起由 KO 換成 SPCX）每股市價即時報價（Finnhub 免費額度）。
+  // Key 綁定固定網域使用，屬公開唯讀報價 API。程式內部仍沿用 ko* 欄位名稱代表此部位。
   var FINNHUB_TOKEN = "daifkl1r01qr9o8h2jdgdaifkl1r01qr9o8h2je0";
-  var FINNHUB_SYMBOL = "KO";
+  var FINNHUB_SYMBOL = "SPCX";
+  var STOCK_NAME = "SPCX";
 
   function roundTo(v, decimals) {
     if (typeof decimals !== "number") return v;
@@ -43,42 +45,67 @@
         // dividend/stock-dividend split — fall back to fresh defaults instead
         // of running with undefined fields.
         if (parsed && typeof parsed.withdrawalRate === "number" && typeof parsed.reserveRate === "number") {
-          // Migrate state saved before KO covered call became shares/contracts-based
+          var D = CFMModel.DEF;
+          // Migrate state saved before covered call became shares/contracts-based
           // (總投入金額 ÷ 每股市價 → 股數 → 口數 × 每口報價 × 100股), so older
           // localStorage doesn't end up with undefined koUsdAmount/koPriceUsd/callPricePerShare.
-          if (typeof parsed.koUsdAmount !== "number") parsed.koUsdAmount = CFMModel.DEF.koUsdAmount;
-          if (typeof parsed.koPriceUsd !== "number") parsed.koPriceUsd = CFMModel.DEF.koPriceUsd;
-          Object.keys(CFMModel.DEF.scen).forEach(function (name) {
+          if (typeof parsed.koUsdAmount !== "number") parsed.koUsdAmount = D.koUsdAmount;
+          if (typeof parsed.koPriceUsd !== "number") parsed.koPriceUsd = D.koPriceUsd;
+          Object.keys(D.scen).forEach(function (name) {
             var scenario = parsed.scen && parsed.scen[name];
             if (scenario && typeof scenario.callPricePerShare !== "number") {
-              scenario.callPricePerShare = CFMModel.DEF.scen[name].callPricePerShare;
+              scenario.callPricePerShare = D.scen[name].callPricePerShare;
               delete scenario.call;
               delete scenario.callPerContract;
             }
+            // BND 年報酬%（2026-11 新增）：舊資料補預設值。
+            if (scenario && typeof scenario.bnd !== "number") scenario.bnd = D.scen[name].bnd;
           });
           // 提領設定獨立後新增的欄位（通膨率、推演年數、貸款年限）：舊資料補預設值。
-          ["inflation", "years", "loanYears", "koCapHist", "bearDrawdown", "usdDepositUsd", "usdDepositRate"].forEach(function (k) {
-            if (typeof parsed[k] !== "number") parsed[k] = CFMModel.DEF[k];
+          ["inflation", "years", "loanYears", "koCapHist", "bearDrawdown", "gkUpper", "gkLower", "gkAdjust", "gkProtectYears", "minBondPct"].forEach(function (k) {
+            if (typeof parsed[k] !== "number") parsed[k] = D[k];
           });
+          // GK 動態提領（2026-11-26 新增）：舊資料補預設值。
+          if (typeof parsed.gkEnabled !== "boolean") parsed.gkEnabled = D.gkEnabled;
           // 悲觀情境與股災設定已移除：清掉舊 localStorage 內的殘留資料。
           if (parsed.scen) delete parsed.scen["悲觀"];
           delete parsed.crash;
-          // holdings.KO used to be a manually-entered market value; it's now always derived
-          // from 總投入金額(USD) × 匯率, so stale/manual values are recomputed on load.
           parsed.holdings = parsed.holdings || {};
-          parsed.holdings["KO"] = CFMModel.valueKo(parsed.koUsdAmount, parsed.fx);
-          // 美元定存是後來新增的標的：美元定存市值 = 本金(美元) × 匯率，一律重算。VT 已移除：清掉舊資料。
+          // 2026-11 配置調整（舊存檔只套用一次，之後使用者自己改的數值會保留）：
+          // allocVersion 2：KO 換成 SPCX（3 萬美元）、新增 BND 300 萬、SGOV 改為 100 萬。
+          // allocVersion 3：0050、006208 各 400 萬，2887 依最新股價改為約 300 萬（股數與股價），移除美元定存。
+          var av = typeof parsed.allocVersion === "number" ? parsed.allocVersion : 1;
+          if (av < 2) {
+            parsed.koUsdAmount = D.koUsdAmount;
+            parsed.koPriceUsd = D.koPriceUsd;
+            parsed.holdings["SGOV"] = D.holdings["SGOV"];
+            parsed.holdings["BND"] = D.holdings["BND"];
+          }
+          if (av < 3) {
+            parsed.holdings["0050"] = D.holdings["0050"];
+            parsed.holdings["006208"] = D.holdings["006208"];
+            parsed.shares2887Base = D.shares2887Base;
+            parsed.price2887 = D.price2887;
+          }
+          parsed.allocVersion = D.allocVersion;
+          delete parsed.holdings["KO"];
+          if (typeof parsed.holdings["BND"] !== "number") parsed.holdings["BND"] = D.holdings["BND"];
+          // holdings.SPCX 由「總投入金額(USD) × 匯率」推得，讀檔時一律重算。
+          parsed.holdings["SPCX"] = CFMModel.valueKo(parsed.koUsdAmount, parsed.fx);
+          // VT、美元定存已移除：清掉舊資料。
           delete parsed.holdings["VT"];
-          parsed.holdings["美元定存"] = CFMModel.valueUsdDeposit(parsed.usdDepositUsd, parsed.fx);
-          Object.keys(CFMModel.DEF.scen).forEach(function (name) {
+          delete parsed.holdings["美元定存"];
+          delete parsed.usdDepositUsd;
+          delete parsed.usdDepositRate;
+          Object.keys(D.scen).forEach(function (name) {
             if (parsed.scen && parsed.scen[name]) delete parsed.scen[name].vt;
           });
           // 依預設順序重排 key（圓餅圖與配色依 key 順序）。
           var ordered = {};
-          Object.keys(CFMModel.DEF.holdings).forEach(function (k) { ordered[k] = parsed.holdings[k]; });
+          Object.keys(D.holdings).forEach(function (k) { ordered[k] = parsed.holdings[k]; });
           parsed.holdings = ordered;
           // 2887 市值改由「原始股數 × 每股市價」推得：舊資料沒有每股市價時補預設值並重算市值。
-          if (typeof parsed.price2887 !== "number") parsed.price2887 = CFMModel.DEF.price2887;
+          if (typeof parsed.price2887 !== "number") parsed.price2887 = D.price2887;
           parsed.holdings["2887"] = CFMModel.value2887(parsed.shares2887Base, parsed.price2887);
           return parsed;
         }
@@ -203,33 +230,35 @@
   }
 
   // ===== 提領設定（獨立分頁）：月生活費目標、通膨率、推演年數 =====
-  // 美元定存：市值(萬) = 本金(美元) × 匯率 ÷ 10000（推導值）；利息 = 市值 × 年利率，全數撥入生活費。
-  var usdInfoEl = null;
-  function syncUsdDepositValue() {
-    S.holdings["美元定存"] = CFMModel.valueUsdDeposit(S.usdDepositUsd, S.fx);
+  // ===== BND（債券 ETF）：市值以新台幣萬元輸入；SGOV 不夠還貸時先賣，前一年大盤下跌時優先提領 =====
+  var bndInfoEl = null;
+  function updateBndInfo() {
+    if (!bndInfoEl) return;
+    var v = S.holdings["BND"] || 0;
+    var stk = S.holdings["0050"] + S.holdings["006208"] + S.holdings["2887"] + S.holdings["SPCX"];
+    var pct = stk + v > 0 ? v / (stk + v) * 100 : 0;
+    bndInfoEl.textContent = "約 " + Math.round(v * CFMModel.FXk / S.fx).toLocaleString() + " 美元（市值 ÷ 匯率）；目前佔股債部位 " + pct.toFixed(1) + "%" +
+      (S.minBondPct > 0 ? "（下限 " + S.minBondPct + "%" + (pct < S.minBondPct - 1e-9 ? "，第 1 年底會先賣股票補足" : "") + "）" : "") +
+      "。報酬為含息總報酬，利息留在部位內，於「情境假設」頁設定。";
   }
-  function updateUsdInfo() {
-    if (!usdInfoEl) return;
-    var v = S.holdings["美元定存"];
-    usdInfoEl.textContent = "自動計算：約 " + v.toFixed(1) + " 萬台幣（本金 × 匯率）；每年利息約 " + (v * S.usdDepositRate / 100).toFixed(2) + " 萬";
-  }
-  function buildUsdDepositInputs() {
-    var container = document.getElementById("usdInputs");
+  function buildBndInputs() {
+    var container = document.getElementById("bndInputs");
     if (!container) return;
     container.innerHTML = "";
-    [
-      { id: "usd_amount", label: "本金(美元)", value: S.usdDepositUsd, min: 0, step: 1000, decimals: 0,
-        formatDisplay: function (v) { return v.toLocaleString(); },
-        onChange: function (v) { S.usdDepositUsd = v; syncUsdDepositValue(); updateUsdInfo(); scheduleRecalc(); } },
-      { id: "usd_rate", label: "年利率%", value: S.usdDepositRate, min: 0, max: 100, step: 0.1, decimals: 2,
-        onChange: function (v) { S.usdDepositRate = v; updateUsdInfo(); scheduleRecalc(); } }
-    ].forEach(function (cfg) { container.appendChild(createStepperInput(cfg).el); });
+    container.appendChild(createStepperInput({
+      id: "h_BND", label: "市值(萬)", value: S.holdings["BND"], min: 0, step: 10, decimals: 0,
+      onChange: function (v) { S.holdings["BND"] = v; updateBndInfo(); scheduleRecalc(); }
+    }).el);
+    container.appendChild(createStepperInput({
+      id: "g_minbond", label: "債券最低比例%（每年檢視）", value: S.minBondPct, min: 0, max: 100, step: 5, decimals: 0,
+      formatDisplay: function (v) { return v > 0 ? String(v) : "關閉"; },
+      onChange: function (v) { S.minBondPct = v; updateBndInfo(); scheduleRecalc(); }
+    }).el);
     var info = document.createElement("p");
     info.className = "small ko-info";
-    usdInfoEl = info;
+    bndInfoEl = info;
     container.appendChild(info);
-    syncUsdDepositValue();
-    updateUsdInfo();
+    updateBndInfo();
   }
 
   function buildWithdrawalInputs() {
@@ -243,6 +272,64 @@
       id: "g_infl", label: "通膨率%", value: S.inflation, min: 0, max: 30, step: 0.5, decimals: 1,
       onChange: function (v) { S.inflation = v; scheduleRecalc(); }
     }).el);
+  }
+
+  // ===== GK 動態提領（Guyton-Klinger 護欄）：開關 + 參數 =====
+  var gkInfoEl = null;
+  function buildGkInputs() {
+    var container = document.getElementById("gkInputs");
+    if (!container) return;
+    container.innerHTML = "";
+    var row = document.createElement("div");
+    row.className = "stepper-field switch-field";
+    var lab = document.createElement("label");
+    lab.className = "stepper-field__label";
+    lab.setAttribute("for", "input-gk_on");
+    lab.textContent = "啟用 GK 動態提領";
+    var sw = document.createElement("input");
+    sw.type = "checkbox";
+    sw.id = "input-gk_on";
+    sw.className = "ios-switch";
+    sw.setAttribute("role", "switch");
+    sw.checked = !!S.gkEnabled;
+    sw.addEventListener("change", function () {
+      S.gkEnabled = sw.checked;
+      container.classList.toggle("is-off", !S.gkEnabled);
+      scheduleRecalc();
+    });
+    row.appendChild(lab);
+    row.appendChild(sw);
+    container.appendChild(row);
+    [
+      { id: "gk_upper", key: "gkUpper", label: "上護欄：提領率高於初始%", min: 1, max: 100, step: 5, decimals: 0 },
+      { id: "gk_lower", key: "gkLower", label: "下護欄：提領率低於初始%", min: 1, max: 100, step: 5, decimals: 0 },
+      { id: "gk_adjust", key: "gkAdjust", label: "每次調整生活費%", min: 1, max: 50, step: 1, decimals: 0 },
+      { id: "gk_protect", key: "gkProtectYears", label: "最後幾年不再減少", min: 0, max: CFMWithdrawal.MAX_YEARS, step: 1, decimals: 0 }
+    ].forEach(function (cfg) {
+      var field = createStepperInput({
+        id: cfg.id, label: cfg.label, value: S[cfg.key], min: cfg.min, max: cfg.max, step: cfg.step, decimals: cfg.decimals,
+        onChange: function (v) { S[cfg.key] = v; scheduleRecalc(); }
+      });
+      field.el.classList.add("gk-param");
+      container.appendChild(field.el);
+    });
+    var info = document.createElement("p");
+    info.className = "small ko-info";
+    gkInfoEl = info;
+    container.appendChild(info);
+    container.classList.toggle("is-off", !S.gkEnabled);
+  }
+  function updateGkInfo(results) {
+    if (!gkInfoEl) return;
+    var r0 = results && results["中性"] && results["中性"][0];
+    if (!S.gkEnabled || !r0 || !(r0.gkIWR > 0) || !isFinite(r0.gkIWR)) {
+      gkInfoEl.textContent = S.gkEnabled ? "" : "已關閉：每年生活費 = 第 1 年目標 × (1 + 通膨率)，固定不調整。";
+      return;
+    }
+    var iwr = r0.gkIWR * 100;
+    gkInfoEl.textContent = "初始提領率 " + iwr.toFixed(2) + "%（第 1 年生活費 " + Math.round(S.livingTarget) + " 萬 ÷ 可提領資產）；上護欄 " +
+      (iwr * (1 + S.gkUpper / 100)).toFixed(2) + "%、下護欄 " + (iwr * (1 - S.gkLower / 100)).toFixed(2) + "%。" +
+      (iwr > 6 ? " 初始提領率偏高（GK 研究建議約 5.2–5.6%），生活費可能會被多次調降。" : "");
   }
 
   function buildBearInputs() {
@@ -290,7 +377,7 @@
     update2887Info();
   }
 
-  // holdings["2887"] 為推導值：原始股數 × 每股市價 ÷ 10000（萬），與 KO 一致，避免市值與股數、股價矛盾。
+  // holdings["2887"] 為推導值：原始股數 × 每股市價 ÷ 10000（萬），與 SPCX 一致，避免市值與股數、股價矛盾。
   var info2887El = null;
   function sync2887HoldingValue() {
     S.holdings["2887"] = CFMModel.value2887(S.shares2887Base, S.price2887);
@@ -303,11 +390,11 @@
       yieldPct.toFixed(2) + "%（平均年配息 ÷ 每股市價）";
   }
 
-  // holdings["KO"] is no longer entered directly — it's the TWD-萬 market value used for
+  // holdings["SPCX"] is not entered directly — it's the TWD-萬 market value used for
   // pie-chart / net-worth compounding, derived from the USD position so there's one source
   // of truth: 總投入金額(USD) × 匯率.
   function syncKoHoldingValue() {
-    S.holdings["KO"] = (S.koUsdAmount * S.fx) / CFMModel.FXk;
+    S.holdings["SPCX"] = (S.koUsdAmount * S.fx) / CFMModel.FXk;
   }
 
   var koInfoEl = null;
@@ -318,7 +405,7 @@
       pos.contracts + " 口（股數 = 總投入金額 ÷ 每股市價；口數 = 股數 ÷ 100，無條件捨去）";
   }
 
-  // ===== KO 每股市價：即時報價（Finnhub），失敗時沿用上次成功值/預設值 =====
+  // ===== SPCX 每股市價：即時報價（Finnhub），失敗時沿用上次成功值/預設值 =====
   var koPriceValueEl = null, koPriceMetaEl = null, koRefreshBtnEl = null;
 
   function formatClockTime(date) {
@@ -349,25 +436,40 @@
     }
   }
 
+  // 抓即時報價：暫時性錯誤（Finnhub 5xx、網路錯誤、429）自動重試，最多 3 次；仍失敗才顯示原因並沿用上次數值。
+  var koFetchSeq = 0;
   function fetchKoPrice() {
+    var seq = ++koFetchSeq; // 使用者連按重新整理時，只採用最後一次的結果
+    var delays = CFMModel.QUOTE_RETRY_DELAYS;
     setKoPriceUiState({ status: "loading" });
-    fetch("https://finnhub.io/api/v1/quote?symbol=" + FINNHUB_SYMBOL + "&token=" + FINNHUB_TOKEN)
-      .then(function (res) {
-        if (!res.ok) throw new Error("HTTP " + res.status);
-        return res.json();
-      })
-      .then(function (data) {
-        // Finnhub 回傳 c=0 代表查無報價（symbol 錯誤或非交易時段的極端情況）
-        if (typeof data.c !== "number" || data.c <= 0) throw new Error("無報價資料");
-        S.koPriceUsd = data.c;
-        syncKoHoldingValue();
-        updateKoInfo();
-        setKoPriceUiState({ status: "ok", price: data.c, time: new Date() });
-        scheduleRecalc();
-      })
-      .catch(function (err) {
-        setKoPriceUiState({ status: "error", reason: err.message || "網路錯誤" });
-      });
+    function attempt(n) {
+      fetch("https://finnhub.io/api/v1/quote?symbol=" + FINNHUB_SYMBOL + "&token=" + FINNHUB_TOKEN)
+        .then(function (res) {
+          if (!res.ok) { var e = new Error("HTTP " + res.status); e.status = res.status; throw e; }
+          return res.json();
+        })
+        .then(function (data) {
+          if (seq !== koFetchSeq) return;
+          // Finnhub 回傳 c=0 代表查無報價（symbol 錯誤或非交易時段的極端情況）
+          if (!data || typeof data.c !== "number" || data.c <= 0) throw new Error("無報價資料");
+          S.koPriceUsd = data.c;
+          syncKoHoldingValue();
+          updateKoInfo();
+          setKoPriceUiState({ status: "ok", price: data.c, time: new Date() });
+          scheduleRecalc();
+        })
+        .catch(function (err) {
+          if (seq !== koFetchSeq) return;
+          var info = CFMModel.classifyQuoteError(err && err.status ? err.status : 0, err && err.message);
+          if (info.retry && n < delays.length) {
+            if (koPriceMetaEl) koPriceMetaEl.textContent = info.reason + "，" + Math.round(delays[n] / 1000) + " 秒後自動重試（第 " + (n + 2) + " 次）";
+            setTimeout(function () { if (seq === koFetchSeq) attempt(n + 1); }, delays[n]);
+            return;
+          }
+          setKoPriceUiState({ status: "error", reason: info.reason });
+        });
+    }
+    attempt(0);
   }
 
   function buildKoInputs() {
@@ -410,7 +512,7 @@
     metaEl.textContent = "尚未取得即時報價";
 
     var usdField = createStepperInput({
-      id: "h_KO_usdAmount", label: "總投入金額", value: S.koUsdAmount,
+      id: "h_KO_usdAmount", label: "總投入金額(美元)", value: S.koUsdAmount,
       min: 0, step: 1000, decimals: 0,
       formatDisplay: function (v) { return v.toLocaleString(); },
       onChange: function (v) { S.koUsdAmount = v; syncKoHoldingValue(); updateKoInfo(); scheduleRecalc(); }
@@ -461,7 +563,7 @@
     container.innerHTML = "";
     var configs = [
       { id: "g_fx", label: "匯率 USD/TWD", value: S.fx, min: 0.01, step: 0.1, decimals: 2,
-        onChange: function (v) { S.fx = v; syncKoHoldingValue(); syncUsdDepositValue(); updateUsdInfo(); updateKoInfo(); scheduleRecalc(); } }
+        onChange: function (v) { S.fx = v; syncKoHoldingValue(); updateKoInfo(); updateBndInfo(); scheduleRecalc(); } }
     ];
     configs.forEach(function (cfg) {
       container.appendChild(createStepperInput(cfg).el);
@@ -473,10 +575,12 @@
     var oldRows = table.querySelectorAll("tr.r");
     oldRows.forEach(function (r) { r.remove(); });
 
+    // 欄位順序需與 index.html 的表頭一致：ETF、2887、SPCX、BND、SGOV、每口價格。
     var configs = [
       { key: "etf", min: -100, max: 100, step: 0.5, decimals: 1 },
       { key: "tw", min: -100, max: 100, step: 0.5, decimals: 1 },
       { key: "ko", min: -100, max: 100, step: 0.5, decimals: 1 },
+      { key: "bnd", min: -100, max: 100, step: 0.5, decimals: 1 },
       { key: "sgov", min: 0, max: 100, step: 0.1, decimals: 1 },
       { key: "callPricePerShare", min: 0, max: null, step: 0.1, decimals: 2 }
     ];
@@ -511,7 +615,8 @@
     htr.className = "r hist-row";
     var cells = [HIST_NAME, "歷史抽樣<br><span class=\"small\">年化 " + hs.etf.toFixed(1) + "%</span>",
       "歷史抽樣<br><span class=\"small\">年化 " + hs.tw.toFixed(1) + "%</span>",
-      "歷史抽樣<br><span class=\"small\">年化 " + hs.ko.toFixed(1) + "%</span>",
+      "KO 歷史代替<br><span class=\"small\">年化 " + hs.ko.toFixed(1) + "%</span>",
+      "歷史抽樣<br><span class=\"small\">年化 " + hs.bnd.toFixed(1) + "%</span>",
       "同中性", "同中性"];
     cells.forEach(function (html, i) {
       var td = document.createElement("td");
@@ -524,26 +629,27 @@
 
   function buildAllInputs() {
     buildEtfInputs();
-    buildUsdDepositInputs();
     buildWithdrawalInputs();
     buildHorizonInputs();
     buildBearInputs();
+    buildGkInputs();
     build2887Inputs();
     buildKoInputs();
     buildSgovInputs();
+    buildBndInputs();
     buildReserveInputs();
     buildGlobalInputs();
     buildScenarioTable();
     buildHistInputs();
   }
 
-  // 歷史推演設定：KO 每年淨漲上限%（covered call 被履約的近似）。
+  // 歷史推演設定：SPCX 每年淨漲上限%（covered call 被履約的近似）。
   function buildHistInputs() {
     var container = document.getElementById("histInputs");
     if (!container) return;
     container.innerHTML = "";
     container.appendChild(createStepperInput({
-      id: "h_kocap", label: "KO 每年淨漲上限%", value: S.koCapHist, min: 0, max: 100, step: 1, decimals: 1,
+      id: "h_kocap", label: STOCK_NAME + " 每年淨漲上限%", value: S.koCapHist, min: 0, max: 100, step: 1, decimals: 1,
       onChange: function (v) { S.koCapHist = v; buildScenarioTable(); scheduleRecalc(); }
     }).el);
   }
@@ -620,10 +726,10 @@
         animation: { duration: 600, easing: "easeOutQuart" },
         plugins: {
           legend: { position: "right", labels: { font: { size: 11 }, color: subLabelColor } },
-          title: { display: true, text: "總投入 " + total.toLocaleString() + " 萬", color: labelColor, font: { size: 13, weight: "600" } },
+          title: { display: true, text: "總投入 " + Math.round(total).toLocaleString() + " 萬", color: labelColor, font: { size: 13, weight: "600" } },
           tooltip: {
             callbacks: {
-              label: function (c) { return c.label.split(" ")[0] + ": " + c.parsed.toLocaleString() + " 萬"; }
+              label: function (c) { return c.label.split(" ")[0] + ": " + Math.round(c.parsed).toLocaleString() + " 萬"; }
             }
           }
         }
@@ -631,6 +737,7 @@
     });
   }
 
+  // 折線圖：實線 = 淨值（左軸），虛線 = 每月平均提領金額（當年生活費合計 ÷ 12，萬/月，右軸）；顏色同情境。
   function drawLineChart(results) {
     var labelColor = cssVar("--ios-label");
     var subLabelColor = cssVar("--ios-label-secondary");
@@ -638,18 +745,37 @@
 
     var labels = [];
     for (var i = 1; i <= S.years; i++) labels.push("第" + i + "年");
-    var datasets = Object.keys(results).map(function (name) {
+    var datasets = [];
+    Object.keys(results).forEach(function (name) {
       var color = SCEN_COLORS[name];
-      return {
-        label: name,
+      datasets.push({
+        label: name + " 淨值",
         data: results[name].map(function (x) { return Math.round(x.net); }),
+        yAxisID: "y",
         borderColor: color,
         backgroundColor: color,
         tension: 0.3,
         pointRadius: 3,
         pointBackgroundColor: color,
         fill: false
-      };
+      });
+    });
+    Object.keys(results).forEach(function (name) {
+      var color = SCEN_COLORS[name];
+      datasets.push({
+        label: name + " 提領",
+        data: results[name].map(function (x) { return Math.round(x.living / 12 * 100) / 100; }),
+        yAxisID: "y1",
+        borderColor: color,
+        backgroundColor: "transparent",
+        borderDash: [6, 4],
+        borderWidth: 2,
+        tension: 0.3,
+        pointRadius: 0,
+        pointHoverRadius: 4,
+        pointStyle: "line",
+        fill: false
+      });
     });
     var ctx = document.getElementById("chart");
     if (lineChart) lineChart.destroy();
@@ -659,14 +785,37 @@
       options: {
         responsive: true,
         maintainAspectRatio: false,
+        interaction: { mode: "index", intersect: false },
         animation: { duration: 600, easing: "easeOutQuart" },
         plugins: {
-          title: { display: true, text: "淨值走勢（萬元）", color: labelColor, font: { size: 13, weight: "600" } },
-          legend: { labels: { color: subLabelColor } }
+          title: { display: true, text: "淨值（實線）與每月提領金額（虛線）", color: labelColor, font: { size: 13, weight: "600" } },
+          legend: { labels: { color: subLabelColor, usePointStyle: true, boxWidth: 18, boxHeight: 7 } },
+          tooltip: {
+            callbacks: {
+              label: function (c) {
+                var isWd = c.dataset.yAxisID === "y1";
+                return isWd
+                  ? c.dataset.label + "：每月 " + c.parsed.y.toFixed(2) + " 萬（全年 " + (c.parsed.y * 12).toFixed(1) + " 萬）"
+                  : c.dataset.label + "：" + c.parsed.y.toLocaleString() + " 萬";
+              }
+            }
+          }
         },
         scales: {
           x: { ticks: { color: subLabelColor }, grid: { color: gridColor } },
-          y: { ticks: { color: subLabelColor, callback: function (v) { return v.toLocaleString(); } }, grid: { color: gridColor } }
+          y: {
+            position: "left",
+            title: { display: true, text: "淨值（萬）", color: subLabelColor },
+            ticks: { color: subLabelColor, callback: function (v) { return v.toLocaleString(); } },
+            grid: { color: gridColor }
+          },
+          y1: {
+            position: "right",
+            beginAtZero: true,
+            title: { display: true, text: "每月提領（萬）", color: subLabelColor },
+            ticks: { color: subLabelColor, callback: function (v) { return v.toLocaleString(); } },
+            grid: { drawOnChartArea: false }
+          }
         }
       }
     });
@@ -728,6 +877,25 @@
     });
   }
 
+  // 目標提領率：依當年實際提領順序，顯示最後一個有動用的池與其提領率。
+  function rateLabel(x) {
+    var pools = {
+      "2887": { wd: x.wd2887, rate: x.wr2887, name: "2887" },
+      etf: { wd: x.etfWd, rate: x.wr, name: "ETF" },
+      ko: { wd: x.koWd, rate: x.wrKo, name: STOCK_NAME },
+      bnd: { wd: x.bndWd, rate: x.wrBnd, name: "BND" }
+    };
+    var order = x.order || ["2887", "etf", "ko", "bnd"];
+    var last = null;
+    order.forEach(function (p) { if (pools[p] && pools[p].wd > 0) last = p; });
+    if (!last) {
+      if (x.bear && x.usedRes > 0) return "備用金優先";
+      var first = order.filter(function (p) { return pools[p]; })[0] || "2887";
+      return pools[first].name + " 0.0%";
+    }
+    return pools[last].name + " " + (pools[last].rate * 100).toFixed(1) + "%";
+  }
+
   // ===== Detail tables =====
   function renderTables(results) {
     var container = document.getElementById("tables");
@@ -744,15 +912,21 @@
       h3.textContent = name + "情境";
       block.appendChild(h3);
 
-      // 熊市規則對所有情境都啟用；固定報酬情境每年都是正報酬，永遠不會觸發，在此註明避免誤會。
+      // 熊市規則與債券優先規則對所有情境都啟用；固定報酬情境每年都是正報酬，永遠不會觸發，在此註明避免誤會。
+      var allUp = rows.every(function (x) { return x.etfRet >= 0; });
       if (S.bearDrawdown > 0 && !rows.some(function (x) { return x.bear; })) {
         var bearNote = document.createElement("p");
         bearNote.className = "small bear-note";
-        var allUp = rows.every(function (x) { return x.etfRet >= 0; });
         bearNote.textContent = allUp
           ? "🐻 熊市提領規則已啟用，但此情境 0050+006208 每年報酬固定為 " + (rows[0].etfRet * 100).toFixed(1) + "%，不會出現距高點跌 " + S.bearDrawdown + "% 的熊市，因此不會觸發。"
           : "🐻 熊市提領規則已啟用，本次路徑中 0050+006208 未曾距高點跌達 " + S.bearDrawdown + "%，因此沒有觸發。";
         block.appendChild(bearNote);
+      }
+      if (allUp && (S.holdings["BND"] || 0) > 0) {
+        var bondNote = document.createElement("p");
+        bondNote.className = "small bear-note";
+        bondNote.textContent = "📉 債券優先規則（前一年大盤下跌 → 先賣 BND）已啟用，但此情境每年大盤報酬固定為正數，因此一律先賣股票，BND 只在股票都賣完後才動用。";
+        block.appendChild(bondNote);
       }
 
       var p1 = document.createElement("p");
@@ -761,27 +935,23 @@
       p1.textContent = "各投資池對應現金流（萬/年）";
       block.appendChild(p1);
 
-      // 目標提領率：顯示目前正在提領（最後一個有動用）的池與其提領率；順序 2887 → 0050+006208 → KO。
-      function rateLabel(x) {
-        if (x.bear && x.usedRes > 0 && x.wd2887 === 0 && x.etfWd === 0 && x.koWd === 0) return "備用金優先";
-        if (x.koWd > 0) return "KO " + (x.wrKo * 100).toFixed(1) + "%";
-        if (x.etfWd > 0) return "ETF " + (x.wr * 100).toFixed(1) + "%";
-        return "2887 " + (x.wr2887 * 100).toFixed(1) + "%";
-      }
-      var tot = { shortfall: 0, etfWd: 0, wd2887: 0, div2887: 0, call: 0, resInt: 0, usedRes: 0, living: 0, loanPay: 0, koWd: 0, usdInt: 0, usedUsd: 0 };
-      var rowsHtml = "<tr><th>年</th><th>月生活費<br>目標</th><th>目標<br>提領率</th><th>2887<br>提領</th><th>0050+006208<br>提領</th><th>KO<br>提領</th><th>2887<br>現金股利</th><th>KO<br>Covered Call</th><th>美元定存<br>利息</th><th>備用金<br>利息</th><th>備用金<br>補缺口</th><th>美元定存<br>本金補缺</th><th>生活費<br>合計</th><th>未達標<br>缺口</th><th>SGOV→<br>還貸</th></tr>";
+      var tot = { shortfall: 0, etfWd: 0, wd2887: 0, div2887: 0, call: 0, resInt: 0, usedRes: 0, living: 0, loanPay: 0, koWd: 0, bndWd: 0, sgovLoan: 0, bndLoan: 0, resLoan: 0, loanStock: 0 };
+      var gkOn = rows.some(function (x) { return x.gkWr !== null && x.gkWr !== undefined; });
+      var GK_LABEL = { "": "—", freeze: "凍結通膨", cut: "−" + S.gkAdjust + "%", "freeze+cut": "凍結 −" + S.gkAdjust + "%", raise: "+" + S.gkAdjust + "%" };
+      var rowsHtml = "<tr><th>年</th><th>" + (gkOn ? "GK<br>月生活費" : "月生活費<br>目標") + "</th>" + (gkOn ? "<th>GK<br>調整</th><th>GK<br>提領率</th>" : "") + "<th>目標<br>提領率</th><th>2887<br>提領</th><th>0050+006208<br>提領</th><th>" + STOCK_NAME + "<br>提領</th><th>BND<br>提領</th><th>2887<br>現金股利</th><th>" + STOCK_NAME + "<br>Covered Call</th><th>備用金<br>利息</th><th>備用金<br>補缺口</th><th>生活費<br>合計</th><th>未達標<br>缺口</th><th>每年<br>還貸</th><th>SGOV→<br>還貸</th><th>BND→<br>還貸</th><th>備用金→<br>還貸</th><th>賣股→<br>還貸</th></tr>";
       rows.forEach(function (x) {
         var rc = x.etfRet < 0 ? ' class="neg"' : '';
         var uc = x.usedRes > 0 ? ' class="neg"' : '';
-        rowsHtml += "<tr><td" + rc + ">" + x.yr + (x.bear ? " 🐻" : "") + "</td><td>" + (x.target / 12).toFixed(2) + "</td><td" + (x.wr >= 1 ? ' class="neg"' : '') + "><strong>" + rateLabel(x) + "</strong></td><td>" + x.wd2887.toFixed(1) + "</td><td>" + x.etfWd.toFixed(1) + "</td><td>" + x.koWd.toFixed(1) + "</td><td>" + x.div2887.toFixed(1) + "</td>" +
-          "<td>" + x.call.toFixed(1) + "</td><td>" + x.usdInt.toFixed(1) + "</td><td>" + x.resInt.toFixed(1) + "</td><td" + uc + ">" + x.usedRes.toFixed(1) + "</td><td" + (x.usedUsd > 0 ? ' class="neg"' : '') + ">" + x.usedUsd.toFixed(1) + "</td>" +
-          "<td><strong>" + x.living.toFixed(1) + "</strong></td><td" + (x.shortfall > 0.05 ? ' class="neg"' : '') + ">" + x.shortfall.toFixed(1) + "</td><td>" + x.loanPay.toFixed(1) + "</td></tr>";
-        tot.usdInt += x.usdInt; tot.usedUsd += x.usedUsd; tot.etfWd += x.etfWd; tot.wd2887 += x.wd2887; tot.koWd += x.koWd; tot.div2887 += x.div2887; tot.call += x.call; tot.resInt += x.resInt;
-        tot.usedRes += x.usedRes; tot.shortfall += x.shortfall; tot.living += x.living; tot.loanPay += x.loanPay;
+        rowsHtml += "<tr><td" + rc + ">" + x.yr + (x.bondFirst ? " 📉" : "") + (x.bear ? " 🐻" : "") + "</td><td>" + (x.target / 12).toFixed(2) + "</td>" +
+          (gkOn ? "<td" + (/cut/.test(x.gkRule) ? ' class="neg"' : x.gkRule === "raise" ? ' class="pos"' : "") + ">" + GK_LABEL[x.gkRule || ""] + "</td><td>" + (x.gkWr !== null && isFinite(x.gkWr) ? (x.gkWr * 100).toFixed(1) + "%" : "—") + "</td>" : "") +
+          "<td" + (x.wr >= 1 ? ' class="neg"' : '') + "><strong>" + rateLabel(x) + "</strong></td><td>" + x.wd2887.toFixed(1) + "</td><td>" + x.etfWd.toFixed(1) + "</td><td>" + x.koWd.toFixed(1) + "</td><td>" + x.bndWd.toFixed(1) + "</td><td>" + x.div2887.toFixed(1) + "</td>" +
+          "<td>" + x.call.toFixed(1) + "</td><td>" + x.resInt.toFixed(1) + "</td><td" + uc + ">" + x.usedRes.toFixed(1) + "</td>" +
+          "<td><strong>" + x.living.toFixed(1) + "</strong></td><td" + (x.shortfall > 0.05 ? ' class="neg"' : '') + ">" + x.shortfall.toFixed(1) + "</td><td>" + x.loanPay.toFixed(1) + "</td><td>" + x.sgovLoan.toFixed(1) + "</td><td>" + x.bndLoan.toFixed(1) + "</td><td" + (x.resLoan > 0 ? ' class="neg"' : '') + ">" + x.resLoan.toFixed(1) + "</td><td" + (x.loanStock > 0 ? ' class="neg"' : '') + ">" + x.loanStock.toFixed(1) + "</td></tr>";
+        Object.keys(tot).forEach(function (k) { tot[k] += x[k] || 0; });
       });
-      rowsHtml += "<tr><th>" + rows.length + "年合計</th><th>—</th><th>—</th><th>" + tot.wd2887.toFixed(0) + "</th><th>" + tot.etfWd.toFixed(0) + "</th><th>" + tot.koWd.toFixed(0) + "</th><th>" + tot.div2887.toFixed(0) + "</th>" +
-        "<th>" + tot.call.toFixed(0) + "</th><th>" + tot.usdInt.toFixed(0) + "</th><th>" + tot.resInt.toFixed(0) + "</th><th>" + tot.usedRes.toFixed(0) + "</th><th>" + tot.usedUsd.toFixed(0) + "</th>" +
-        "<th>" + tot.living.toFixed(0) + "</th><th>" + tot.shortfall.toFixed(0) + "</th><th>" + tot.loanPay.toFixed(0) + "</th></tr>";
+      rowsHtml += "<tr><th>" + rows.length + "年合計</th><th>—</th>" + (gkOn ? "<th>減 " + rows.filter(function (x) { return /cut/.test(x.gkRule); }).length + "／加 " + rows.filter(function (x) { return x.gkRule === "raise"; }).length + " 次</th><th>—</th>" : "") + "<th>—</th><th>" + tot.wd2887.toFixed(0) + "</th><th>" + tot.etfWd.toFixed(0) + "</th><th>" + tot.koWd.toFixed(0) + "</th><th>" + tot.bndWd.toFixed(0) + "</th><th>" + tot.div2887.toFixed(0) + "</th>" +
+        "<th>" + tot.call.toFixed(0) + "</th><th>" + tot.resInt.toFixed(0) + "</th><th>" + tot.usedRes.toFixed(0) + "</th>" +
+        "<th>" + tot.living.toFixed(0) + "</th><th>" + tot.shortfall.toFixed(0) + "</th><th>" + tot.loanPay.toFixed(0) + "</th><th>" + tot.sgovLoan.toFixed(0) + "</th><th>" + tot.bndLoan.toFixed(0) + "</th><th>" + tot.resLoan.toFixed(0) + "</th><th>" + tot.loanStock.toFixed(0) + "</th></tr>";
 
       var scroll1 = document.createElement("div");
       scroll1.className = "table-scroll";
@@ -797,14 +967,15 @@
       block.appendChild(p2);
 
       var isHist = name === HIST_NAME;
-      var rows2Html = "<tr><th>年</th>" + (isHist ? "<th>歷史<br>年份</th>" : "") + "<th>ETF報酬</th><th>2887<br>報酬</th><th>KO<br>淨漲</th><th>ETF值</th><th>KO值</th><th>KO<br>口數</th><th>2887值</th><th>2887<br>總股數</th><th>SGOV</th><th>美元<br>定存</th><th>備用金</th><th>補回<br>備用金</th><th>ETF距<br>高點</th><th>備用金<br>利率%</th><th>總資產</th><th>淨值</th></tr>";
+      var rows2Html = "<tr><th>年</th>" + (isHist ? "<th>歷史<br>年份</th>" : "") + "<th>ETF報酬</th><th>2887<br>報酬</th><th>" + STOCK_NAME + "<br>淨漲</th><th>BND<br>報酬</th><th>ETF值</th><th>" + STOCK_NAME + "值</th><th>" + STOCK_NAME + "<br>口數</th><th>2887值</th><th>2887<br>總股數</th><th>SGOV</th><th>BND</th><th>BND<br>比例</th><th>股→債<br>再平衡</th><th>備用金</th><th>補回<br>備用金</th><th>ETF距<br>高點</th><th>備用金<br>利率%</th><th>總資產</th><th>淨值</th></tr>";
       rows.forEach(function (x) {
         var rc = x.etfRet < 0 ? ' class="neg"' : '';
         var pct = function (v) { return "<td" + (v < 0 ? ' class="neg"' : '') + ">" + (v * 100).toFixed(0) + "%</td>"; };
-        rows2Html += "<tr><td>" + x.yr + "</td>" + (isHist ? "<td>" + x.histYear + "</td>" : "") + "<td" + rc + ">" + (x.etfRet * 100).toFixed(0) + "%</td>" + pct(x.twRet) + pct(x.koRet) +
+        var pct1 = function (v) { return "<td" + (v < 0 ? ' class="neg"' : '') + ">" + (v * 100).toFixed(1) + "%</td>"; };
+        rows2Html += "<tr><td>" + x.yr + "</td>" + (isHist ? "<td>" + x.histYear + "</td>" : "") + "<td" + rc + ">" + (x.etfRet * 100).toFixed(0) + "%</td>" + pct(x.twRet) + pct(x.koRet) + pct1(x.bndRet) +
           "<td>" + x.etf.toFixed(0) + "</td><td>" + x.ko.toFixed(0) + "</td><td>" + x.koContracts + "</td><td>" + x.s2887.toFixed(0) + "</td>" +
           "<td>" + x.shares2887Total.toLocaleString() + "</td>" +
-          "<td>" + x.sgov.toFixed(0) + "</td><td>" + x.usd.toFixed(0) + "</td><td>" + x.res.toFixed(0) + "</td>" +
+          "<td>" + x.sgov.toFixed(0) + "</td><td>" + x.bnd.toFixed(0) + "</td><td>" + (x.bndPct * 100).toFixed(1) + "%</td><td" + (x.rebal > 0 ? ' class="pos"' : "") + ">" + x.rebal.toFixed(1) + "</td><td>" + x.res.toFixed(0) + "</td>" +
           "<td" + (x.refill > 0 ? ' class="pos"' : '') + ">" + x.refill.toFixed(0) + "</td>" +
           "<td" + (x.bear ? ' class="neg"' : '') + ">" + (x.drawdown > 1e-9 ? "−" + (x.drawdown * 100).toFixed(0) + "%" : "高點") + "</td>" +
           "<td>" + (x.resRate * 100).toFixed(2) + "%</td>" +
@@ -827,28 +998,9 @@
   function runAll() {
     var results = {};
     Object.keys(S.scen).forEach(function (name) {
-      results[name] = CFMModel.run({
-        holdings: S.holdings,
-        fx: S.fx,
-        loanMonthly: S.loanMonthly,
-        livingTarget: S.livingTarget,
-        withdrawalMode: "target",
-        inflation: S.inflation,
-        years: S.years,
-        loanYears: S.loanYears,
-        reserveRate: S.reserveRate,
-        shares2887Base: S.shares2887Base,
-        dividendPerShare2887: S.dividendPerShare2887,
-        stockDividendPerShare2887: S.stockDividendPerShare2887,
-        koUsdAmount: S.koUsdAmount,
-        koPriceUsd: S.koPriceUsd,
-        usdDepositRate: S.usdDepositRate,
-        scenario: S.scen[name],
-        bearRule: bearRule(),
-        pessimistic: false
-      });
+      results[name] = CFMModel.run(lastParams(S.scen[name]));
     });
-    // 歷史推演：SGOV 殖利率與 KO 每口價格沿用中性情境，ETF/2887/KO 每年報酬由隨機配置的歷史年份決定。
+    // 歷史推演：SGOV 殖利率與每口價格沿用中性情境，ETF/2887/SPCX/BND 每年報酬由隨機配置的歷史年份決定。
     var base = S.scen["中性"] || S.scen[Object.keys(S.scen)[0]];
     var histParams = Object.assign({}, lastParams(base), { pathReturns: getHistPath() });
     results[HIST_NAME] = CFMModel.run(histParams);
@@ -861,8 +1013,14 @@
       withdrawalMode: "target", inflation: S.inflation, years: S.years, loanYears: S.loanYears,
       reserveRate: S.reserveRate, shares2887Base: S.shares2887Base,
       dividendPerShare2887: S.dividendPerShare2887, stockDividendPerShare2887: S.stockDividendPerShare2887,
-      koUsdAmount: S.koUsdAmount, koPriceUsd: S.koPriceUsd, usdDepositRate: S.usdDepositRate, scenario: scenario, bearRule: bearRule(), pessimistic: false
+      koUsdAmount: S.koUsdAmount, koPriceUsd: S.koPriceUsd, scenario: scenario,
+      bearRule: bearRule(), bondFirstOnDown: true, gk: gkRule(), minBondPct: S.minBondPct, pessimistic: false
     };
+  }
+
+  // GK 動態提領：關閉時回傳 null（每年生活費只隨通膨成長）。
+  function gkRule() {
+    return S.gkEnabled ? { upper: S.gkUpper, lower: S.gkLower, adjust: S.gkAdjust, protectYears: S.gkProtectYears } : null;
   }
 
   // 熊市提領規則：門檻 0 = 關閉；回到高點後一律補回備用金。
@@ -889,8 +1047,8 @@
     if (!summaryEl || !strip || !path) return;
     var cg = function (k) { return CFMHistory.cagr(path.map(function (h) { return h[k]; })).toFixed(1); };
     var hs = CFMHistory.summary(CFMHistory.applyKoCap(CFMHistory.HIST, S.koCapHist));
-    summaryEl.textContent = "本次 " + path.length + " 年配置年化：0050 " + cg("etf") + "%、2887 " + cg("tw") + "%、KO 淨漲 " + cg("ko") +
-      "%（真實歷史 2004–2025：" + hs.etf.toFixed(1) + "%、" + hs.tw.toFixed(1) + "%、" + hs.ko.toFixed(1) + "%；KO 每年漲幅上限 " + S.koCapHist + "%）";
+    summaryEl.textContent = "本次 " + path.length + " 年配置年化：0050 " + cg("etf") + "%、2887 " + cg("tw") + "%、" + STOCK_NAME + " 淨漲 " + cg("ko") + "%、BND " + cg("bnd") +
+      "%（真實歷史 2004–2025：" + hs.etf.toFixed(1) + "%、" + hs.tw.toFixed(1) + "%、" + hs.ko.toFixed(1) + "%、" + hs.bnd.toFixed(1) + "%；" + STOCK_NAME + " 無歷史資料，以 KO 代替，每年漲幅上限 " + S.koCapHist + "%）";
 
     strip.innerHTML = "";
     var detail = document.getElementById("histDetail");
@@ -917,7 +1075,7 @@
         if (selectedHistIdx === i) { selectedHistIdx = null; detail.textContent = ""; return; }
         selectedHistIdx = i;
         chip.classList.add("is-selected");
-        detail.textContent = "第 " + (i + 1) + " 年 ← " + h.year + " 年：0050 " + fmt(h.etf) + "、2887 " + fmt(h.tw) + "、KO 淨漲 " + fmt(h.ko);
+        detail.textContent = "第 " + (i + 1) + " 年 ← " + h.year + " 年：0050 " + fmt(h.etf) + "、2887 " + fmt(h.tw) + "、" + STOCK_NAME + "（KO 代替）淨漲 " + fmt(h.ko) + "、BND " + fmt(h.bnd);
       });
       strip.appendChild(chip);
     });
@@ -945,6 +1103,8 @@
     drawLineChart(results);
     renderTables(results);
     renderHistCard();
+    updateGkInfo(results);
+    updateBndInfo();
   }
 
   function resetDefaults() {
@@ -988,12 +1148,6 @@
       });
     });
   }
-
-  // 給資料庫模組（database.js）取得最新計算結果。
-  window.CFMApp = {
-    getResults: function () { return lastResults; },
-    switchTab: function (t) { switchTab(t); }
-  };
 
   function init() {
     initTabs();

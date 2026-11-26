@@ -10,33 +10,37 @@
   // ===== 歷史推演：真實歷史年報酬（2004–2025，22 年）=====
   // etf：0050 含息總報酬（還原除權息，havocfuture.tw/0050-performance）
   // tw ：2887 含息總報酬，以 companiesmarketcap 的美元計價還原報酬，按 FRED 每年 12 月 USD/TWD 換回新台幣（近似值）
-  // ko ：KO 股價淨漲（不含股息，chartrow.com/quote/ko/returns），與情境的「KO淨漲%」定義一致
-  // 同一年三檔一起抽，保留它們之間的連動（例如 2008 年三檔同跌）。
+  // ko ：KO 股價淨漲（不含股息，chartrow.com/quote/ko/returns）。2026-11 起此欄位代表 SPCX（SpaceX），
+  //      但 SPCX 2026/6 才上市、沒有歷史資料，暫以 KO 的歷史淨漲代替（介面上有註明）。
+  // bnd：BND 含息總報酬（美元計價，不計匯差）：2019–2025 為 BND 實際年報酬（ycharts），
+  //      2004–2018 以 BND 追蹤的 Bloomberg U.S. Aggregate 指數年報酬代替（近似值）。
+  // 同一年各檔一起抽，保留它們之間的連動（例如 2008 年股票同跌、債券上漲）。
   var HIST = [
-    { year: 2004, etf: 5.62, tw: 24.1, ko: -18.0 },
-    { year: 2005, etf: 10.03, tw: -16.3, ko: -3.2 },
-    { year: 2006, etf: 21.12, tw: 7.1, ko: 19.6 },
-    { year: 2007, etf: 10.31, tw: -34.3, ko: 27.2 },
-    { year: 2008, etf: -43.32, tw: -55.3, ko: -26.2 },
-    { year: 2009, etf: 75.00, tw: 117.5, ko: 25.9 },
-    { year: 2010, etf: 13.13, tw: 43.2, ko: 15.4 },
-    { year: 2011, etf: -15.81, tw: -37.8, ko: 6.4 },
-    { year: 2012, etf: 11.92, tw: 19.0, ko: 3.6 },
-    { year: 2013, etf: 11.68, tw: 38.6, ko: 14.0 },
-    { year: 2014, etf: 16.66, tw: 1.1, ko: 2.2 },
-    { year: 2015, etf: -6.28, tw: -7.5, ko: 1.8 },
-    { year: 2016, etf: 19.65, tw: 13.9, ko: -3.5 },
-    { year: 2017, etf: 18.14, tw: 28.9, ko: 10.7 },
-    { year: 2018, etf: -4.94, tw: 0.5, ko: 3.2 },
-    { year: 2019, etf: 33.52, tw: 16.8, ko: 16.9 },
-    { year: 2020, etf: 31.14, tw: -3.6, ko: -0.9 },
-    { year: 2021, etf: 21.92, tw: 54.6, ko: 8.0 },
-    { year: 2022, etf: -21.37, tw: -13.0, ko: 7.4 },
-    { year: 2023, etf: 27.45, tw: 31.0, ko: -7.4 },
-    { year: 2024, etf: 48.64, tw: 1.2, ko: 5.7 },
-    { year: 2025, etf: 36.86, tw: 24.2, ko: 12.3 }
+    { year: 2004, etf: 5.62, tw: 24.1, ko: -18.0, bnd: 4.34 },
+    { year: 2005, etf: 10.03, tw: -16.3, ko: -3.2, bnd: 2.43 },
+    { year: 2006, etf: 21.12, tw: 7.1, ko: 19.6, bnd: 4.33 },
+    { year: 2007, etf: 10.31, tw: -34.3, ko: 27.2, bnd: 6.97 },
+    { year: 2008, etf: -43.32, tw: -55.3, ko: -26.2, bnd: 5.24 },
+    { year: 2009, etf: 75.00, tw: 117.5, ko: 25.9, bnd: 5.93 },
+    { year: 2010, etf: 13.13, tw: 43.2, ko: 15.4, bnd: 6.54 },
+    { year: 2011, etf: -15.81, tw: -37.8, ko: 6.4, bnd: 7.84 },
+    { year: 2012, etf: 11.92, tw: 19.0, ko: 3.6, bnd: 4.21 },
+    { year: 2013, etf: 11.68, tw: 38.6, ko: 14.0, bnd: -2.02 },
+    { year: 2014, etf: 16.66, tw: 1.1, ko: 2.2, bnd: 5.97 },
+    { year: 2015, etf: -6.28, tw: -7.5, ko: 1.8, bnd: 0.55 },
+    { year: 2016, etf: 19.65, tw: 13.9, ko: -3.5, bnd: 2.65 },
+    { year: 2017, etf: 18.14, tw: 28.9, ko: 10.7, bnd: 3.54 },
+    { year: 2018, etf: -4.94, tw: 0.5, ko: 3.2, bnd: 0.01 },
+    { year: 2019, etf: 33.52, tw: 16.8, ko: 16.9, bnd: 8.84 },
+    { year: 2020, etf: 31.14, tw: -3.6, ko: -0.9, bnd: 7.71 },
+    { year: 2021, etf: 21.92, tw: 54.6, ko: 8.0, bnd: -1.86 },
+    { year: 2022, etf: -21.37, tw: -13.0, ko: 7.4, bnd: -13.11 },
+    { year: 2023, etf: 27.45, tw: 31.0, ko: -7.4, bnd: 5.65 },
+    { year: 2024, etf: 48.64, tw: 1.2, ko: 5.7, bnd: 1.38 },
+    { year: 2025, etf: 36.86, tw: 24.2, ko: 12.3, bnd: 7.08 }
   ];
-  var KEYS = ["etf", "tw", "ko"];
+  var KEYS = ["etf", "tw", "ko"];          // 用來排除不合理路徑的資產（維持原本三檔，同一 seed 抽到的年份不變）
+  var ALL_KEYS = ["etf", "tw", "ko", "bnd"]; // 路徑輸出與年化摘要包含的所有資產
   var WINDOW = 10;          // 滾動視窗年數
   var MAX_DOWN_STREAK = 3;  // 同一資產最多連續下跌年數
 
@@ -67,8 +71,15 @@
   function summary(hist) {
     hist = hist || HIST;
     var s = {};
-    KEYS.forEach(function (k) { s[k] = cagr(hist.map(function (h) { return h[k]; })); });
+    ALL_KEYS.forEach(function (k) {
+      var vals = hist.map(function (h) { return h[k]; }).filter(function (x) { return typeof x === "number"; });
+      s[k] = cagr(vals);
+    });
     return s;
+  }
+
+  function copyYear(h) {
+    return { year: h.year, etf: h.etf, tw: h.tw, ko: h.ko, bnd: h.bnd };
   }
 
   // 可重現的亂數（mulberry32）：同一個 seed 一定得到同一條路徑，存檔後重開頁面結果不變。
@@ -106,7 +117,7 @@
   }
 
   // 產生一條 years 年的歷史推演路徑：把 22 個歷史年份隨機重排（每輪 22 年各用一次，超過 22 年再開新一輪），
-  // 逐年挑選並回溯（backtracking），排除不合理的組合。回傳 [{year, etf, tw, ko}]。
+  // 逐年挑選並回溯（backtracking），排除不合理的組合。回傳 [{year, etf, tw, ko, bnd}]。
   function generatePath(years, seed, opts) {
     opts = opts || {};
     var hist = opts.hist || HIST;
@@ -137,18 +148,18 @@
         return false;
       };
       if (dfs()) {
-        return path.map(function (h) { return { year: h.year, etf: h.etf, tw: h.tw, ko: h.ko }; });
+        return path.map(copyYear);
       }
     }
     return null; // 理論上不會發生（真實歷史本身就是一條合理路徑）
   }
 
-  // KO covered call：每月賣出買權，大漲時股票會被履約，賺不到全部漲幅。
-  // 以「每年 KO 淨漲最多 cap%」近似（下跌照算），cap 不是數字則不設限。純函式，不改動原路徑。
+  // Covered call：每月賣出買權，大漲時股票會被履約，賺不到全部漲幅。
+  // 以「每年 ko（現為 SPCX）淨漲最多 cap%」近似（下跌照算），cap 不是數字則不設限。純函式，不改動原路徑。
   function applyKoCap(path, cap) {
     if (!path) return path;
     return path.map(function (h) {
-      var o = { year: h.year, etf: h.etf, tw: h.tw, ko: h.ko };
+      var o = copyYear(h);
       if (typeof cap === "number" && isFinite(cap)) o.ko = Math.min(h.ko, cap);
       return o;
     });
@@ -161,6 +172,7 @@
   return {
     HIST: HIST,
     KEYS: KEYS,
+    ALL_KEYS: ALL_KEYS,
     WINDOW: WINDOW,
     MAX_DOWN_STREAK: MAX_DOWN_STREAK,
     BOUNDS: BOUNDS,
