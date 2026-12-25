@@ -48,10 +48,14 @@
     gkLower: 20,         // 下護欄%：提領率比初始低 20% 以上 → 增加生活費（繁榮規則）
     gkAdjust: 10,        // 每次調整幅度%
     gkProtectYears: 15,  // 最後幾年不再減少生活費
+    // SGOV、BND 都是每月配息，配息以現金入帳、撥入生活費。美國券商先預扣 30%，屬於利息的部分（QII）隔年退回。
+    usWithholding: 30,   // 美國股息預扣稅%（台灣稅務居民，無租稅協定）
+    sgovRefund: 100,     // SGOV 預扣稅隔年退回%（全為美國公債利息）
+    bndRefund: 90,       // BND 預扣稅隔年退回%（含部分外國發行人債券，約九成；券商不退稅請設 0）
     koCapHist: 8,        // 歷史推演：SPCX 每年淨漲上限%（covered call 被履約，賺不到大漲）
     scen: {
-      "樂觀": { etf: 11, tw: 8, ko: 3, bnd: 4.5, sgov: 3.65, callPricePerShare: 0.8 },
-      "中性": { etf: 7, tw: 3, ko: 2, bnd: 3.5, sgov: 3.0, callPricePerShare: 0.6 }
+      "樂觀": { etf: 11, tw: 8, ko: 3, bnd: 4.5, bndYield: 4.2, sgov: 3.65, callPricePerShare: 0.8 },
+      "中性": { etf: 7, tw: 3, ko: 2, bnd: 3.5, bndYield: 3.5, sgov: 3.0, callPricePerShare: 0.6 }
     }
   };
 
@@ -123,6 +127,9 @@
   //   可提領資產 = 0050 + 006208 + 2887 + SPCX + BND + 備用金（SGOV 為還貸專款，不計入），以當年還貸後、提領前的市值計算。
   // - minBondPct（%，僅 target 模式）：每年年底（當年報酬與提領之後）檢視 BND ÷ (0050+006208+2887+SPCX+BND)，
   //   低於此比例時依賣股順序（2887 → 0050+006208 → SPCX）賣股票轉入 BND，剛好補到此比例；股債總額不變。
+  // - scenario.bndYield（%，未提供則等於 bnd）：BND 年配息率，已含在 bnd 總報酬內；價格漲跌 = bnd − bndYield。
+  // - usWithholding / sgovRefund / bndRefund（%，未提供視為 0）：配息預扣稅率，以及隔年退回的比例。
+  //   target 模式下 SGOV、BND 的稅後配息與前一年退稅都是生活費收入；當年生活費已達標時，多出的配息買回 BND。
   // - crash: {y1,m1,y2,m2} only applied when pessimistic is true（產品已移除悲觀情境與股災設定，
   //   此為保留的壓力測試機制，僅供測試使用；crash 可省略）
   function run(params) {
@@ -150,7 +157,7 @@
 
     var v = holdings;
     delete v["美元定存"];               // 美元定存已移除：舊資料若仍帶此部位，直接忽略
-    v["BND"] = v["BND"] || 0;            // BND：SGOV 不夠還貸時先賣；也是提領池（含息總報酬留在部位）
+    v["BND"] = v["BND"] || 0;            // BND：SGOV 不夠還貸時先賣；也是提領池；配息撥入生活費
     var loanAnnual = loanMonthly * 12;
     var loanTotal = loanAnnual * loanYears;
     var loanPaid = 0;
@@ -169,6 +176,12 @@
 
     var rows = [];
     var prevRet = null;
+    // 債券 ETF 配息（僅 target 模式；舊版 fixed 模式維持利息滾回部位，只供回歸測試）。
+    var distOn = mode !== "fixed";
+    var taxRate = (params.usWithholding || 0) / 100;
+    var sgovRefund = (params.sgovRefund || 0) / 100;
+    var bndRefund = (params.bndRefund || 0) / 100;
+    var refundDue = 0; // 前一年預扣、今年退回的稅
 
     // 熊市提領規則（params.bearRule = {drawdown: 20, refill: true}，僅 target 模式）：
     // 以 ETF（0050+006208）的「報酬指數」（不受提領影響）判斷，年初若距歷史高點已跌 ≥ drawdown%，
@@ -188,6 +201,8 @@
       var etfRet = ys.etf / 100;
       if (crash[yr] !== undefined) etfRet = crash[yr];
       var bndRet = typeof ys.bnd === "number" ? ys.bnd / 100 : 0;
+      var bndYield = !distOn ? 0 : typeof ys.bndYield === "number" ? ys.bndYield / 100 : Math.max(0, bndRet);
+      var bndPriceRet = bndRet - bndYield; // 配息發出後，留在部位內的只有價格漲跌
       // 該年度生活費目標（年，萬）：第 1 年為設定值，之後每年乘上 (1 + 通膨率)。
       var yearTarget = livingTarget * Math.pow(1 + inflation / 100, yr - 1);
 
@@ -206,11 +221,15 @@
         bearUsed = 0;
       }
 
-      // 先處理與提領無關的 SGOV 還貸與備用金利息（不受提領率影響）。
+      // 先處理與提領無關的 SGOV 還貸、SGOV 配息與備用金利息（不受提領率影響）。
       // SGOV 不夠還貸時：先賣 BND 補足，BND 也賣光才由備用金補。
       // 還貸來源拆帳（每年 loanPay = sgovLoan + bndLoan + resLoan + loanStock，供表格顯示由誰付；未付清的部分為 loanUnpaid）。
-      var sgovInt = v["SGOV"] * (s.sgov / 100);
+      // SGOV 配息撥入生活費（不滾回專款），還貸只賣本金；每月還款後剩餘的市值才領得到當月配息。
       var loanPayYr = yr <= loanYears ? loanAnnual : 0;
+      var sgovDist = distOn ? W.monthlyDistributions(v["SGOV"], 0, loanPayYr, s.sgov / 100) : 0;
+      var sgovInt = distOn ? 0 : v["SGOV"] * (s.sgov / 100);
+      var sgovNet = sgovDist * (1 - taxRate);
+      var taxRefund = refundDue; // 前一年預扣稅今年退回
       var sgovAvail = Math.max(0, v["SGOV"] + sgovInt);
       var sgovLoan = Math.min(loanPayYr, sgovAvail);
       v["SGOV"] = v["SGOV"] + sgovInt - loanPayYr;
@@ -320,15 +339,17 @@
         var koEnd = rKo.end;
         if (crash[yr] !== undefined) koEnd *= 1 + crash[yr] * 0.6;
 
-        // BND 提領：含息總報酬留在部位內，賣出的金額撥入生活費。
-        var rBnd = W.applyWithdrawal(v["BND"], bndRet, rates.bnd || 0);
+        // BND：每月配息（稅後）與賣出的金額都撥入生活費，部位只留價格漲跌。
+        var rBnd = W.applyWithdrawal(v["BND"], bndPriceRet, rates.bnd || 0);
+        var bndDist = W.monthlyDistributions(v["BND"], bndPriceRet, v["BND"] * (rates.bnd || 0), bndYield);
+        var bndNet = bndDist * (1 - taxRate);
 
         return {
           etfRes: etfRes, etfWd: etfWdSum,
           s2887End: s2887End, wd2887: r2887.withdrawn, shares: sh + newSharesWhole, div: div,
           koEnd: koEnd, koWd: rKo.withdrawn, koShares: ks, contracts: contracts, call: call,
-          bndEnd: rBnd.end, bndWd: rBnd.withdrawn,
-          living: etfWdSum + r2887.withdrawn + rKo.withdrawn + rBnd.withdrawn + div + call + resInt
+          bndEnd: rBnd.end, bndWd: rBnd.withdrawn, bndDist: bndDist, bndNet: bndNet,
+          living: etfWdSum + r2887.withdrawn + rKo.withdrawn + rBnd.withdrawn + div + call + resInt + sgovNet + bndNet + taxRefund
         };
       }
 
@@ -417,6 +438,15 @@
       var shares2887Total = shares2887;
 
       var living = sim.living;
+      // 不必賣任何部位、收入就已超過目標：多出來的債券配息買回 BND，不當作花掉。
+      var distReinvest = 0;
+      if (distOn && living > yearTarget) {
+        distReinvest = Math.min(living - yearTarget, sgovNet + sim.bndNet + taxRefund);
+        living -= distReinvest;
+        v["BND"] += distReinvest;
+      }
+      var usTax = (sgovDist + sim.bndDist) * taxRate;
+      refundDue = (sgovDist * sgovRefund + sim.bndDist * bndRefund) * taxRate;
       var usedRes = 0;
       var gap = yearTarget - living;
       // 目標提領率模式：只要提領（含 100% 上限或提領池已領完）加其他收入仍達不到該年生活費目標，
@@ -479,6 +509,7 @@
         sgov: v["SGOV"], res: v["備用金"], assets: assets, net: net,
         call: callInc, etfWd: etfWd, div2887: div2887, resInt: resInt, resRate: resRate,
         usedRes: usedRes, bear: bear, drawdown: drawdown, refill: refill, shortfall: Math.max(0, yearTarget - living), loanPay: loanPayYr, wd2887: wd2887, koWd: koWd, bndWd: bndWd, bndLoan: bndLoan, loanStock: loanStock, sgovLoan: sgovLoan, resLoan: resLoan, loanUnpaid: loanUnpaid, gkRule: gkRule, gkWr: gkWr, gkIWR: gkIWR, portRet: prevPortRet, rebal: rebal, bndPct: bndPct,
+        sgovDist: sgovDist, bndDist: sim.bndDist, sgovNet: sgovNet, bndNet: sim.bndNet, usTax: usTax, taxRefund: taxRefund, taxRefundDue: refundDue, distReinvest: distReinvest, bndYield: bndYield,
         bondFirst: bondFirst, prevMkt: prevMktRow, order: effOrder, shares2887Total: shares2887Total,
         koShares: koShares, koContracts: koContracts
       });

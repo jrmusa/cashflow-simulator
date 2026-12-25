@@ -72,6 +72,22 @@
     return { end: end, withdrawn: withdrawn, ratio: ratio };
   }
 
+  // 每月配息的債券 ETF（SGOV、BND）：全年稅前配息總額。
+  // 每月月初先賣出 annualSell/12，再以剩餘市值 × 配息率/12 發放當月配息；配息發出後淨值只剩價格漲跌（annualPriceReturn）。
+  // 所以年中賣掉的部分不會再領到後面月份的配息；價格下跌時配息金額也同步變少。
+  function monthlyDistributions(startBalance, annualPriceReturn, annualSell, annualYield) {
+    if (!(startBalance > 0) || !(annualYield > 0)) return 0;
+    var growth = Math.pow(1 + annualPriceReturn, 1 / 12);
+    var sell = Math.max(0, annualSell || 0) / 12;
+    var bal = startBalance, total = 0;
+    for (var m = 0; m < 12; m++) {
+      bal = Math.max(0, bal - sell);
+      total += bal * annualYield / 12;
+      bal *= growth;
+    }
+    return total;
+  }
+
   // 目標提領率：找出「最小」的統一提領率 r（小數，0~1），使 livingAt(r) >= target。
   // livingAt(r) 為該年度在提領率 r 下的生活費合計（單調遞增為主，但 2887 股數 / KO 口數取整數會
   // 造成微小的向下跳階，因此先以細網格由小到大掃描找出第一個達標區間，再於區間內二分逼近，
@@ -99,6 +115,7 @@
     WITHDRAWAL_DEF: WITHDRAWAL_DEF,
     MAX_YEARS: MAX_YEARS,
     monthlyWithdrawalBalance: monthlyWithdrawalBalance,
-    applyWithdrawal: applyWithdrawal
+    applyWithdrawal: applyWithdrawal,
+    monthlyDistributions: monthlyDistributions
   };
 });

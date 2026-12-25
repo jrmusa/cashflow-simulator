@@ -60,9 +60,11 @@
             }
             // BND 年報酬%（2026-11 新增）：舊資料補預設值。
             if (scenario && typeof scenario.bnd !== "number") scenario.bnd = D.scen[name].bnd;
+            // BND 配息率%（2026-12 新增）：預設值不高於使用者自己設定的含息總報酬。
+            if (scenario && typeof scenario.bndYield !== "number") scenario.bndYield = Math.max(0, Math.min(D.scen[name].bndYield, scenario.bnd));
           });
           // 提領設定獨立後新增的欄位（通膨率、推演年數、貸款年限）：舊資料補預設值。
-          ["inflation", "years", "loanYears", "koCapHist", "bearDrawdown", "gkUpper", "gkLower", "gkAdjust", "gkProtectYears", "minBondPct"].forEach(function (k) {
+          ["inflation", "years", "loanYears", "koCapHist", "bearDrawdown", "gkUpper", "gkLower", "gkAdjust", "gkProtectYears", "minBondPct", "usWithholding", "sgovRefund", "bndRefund"].forEach(function (k) {
             if (typeof parsed[k] !== "number") parsed[k] = D[k];
           });
           // GK 動態提領（2026-11-26 新增）：舊資料補預設值。
@@ -230,7 +232,19 @@
   }
 
   // ===== 提領設定（獨立分頁）：月生活費目標、通膨率、推演年數 =====
-  // ===== BND（債券 ETF）：市值以新台幣萬元輸入；SGOV 不夠還貸時先賣，前一年大盤下跌時優先提領 =====
+  // ===== BND（債券 ETF）：市值以新台幣萬元輸入；配息撥入生活費；SGOV 不夠還貸時先賣，前一年大盤下跌時優先提領 =====
+  // 稅後配息說明：第 1 年約略金額（以中性情境配息率計，未扣除年中賣出的部分）。
+  function distText(value, yieldPct, refundPct) {
+    var gross = value * (yieldPct || 0) / 100;
+    var tax = gross * S.usWithholding / 100;
+    return "以目前市值計，中性情境每年稅前配息約 " + gross.toFixed(1) + " 萬，預扣 " + S.usWithholding + "% 後實領約 " + (gross - tax).toFixed(1) +
+      " 萬（每月約 " + ((gross - tax) / 12).toFixed(2) + " 萬），隔年退稅約 " + (tax * refundPct / 100).toFixed(1) + " 萬，全部撥入生活費。";
+  }
+  var sgovInfoEl = null;
+  function updateSgovInfo() {
+    if (!sgovInfoEl) return;
+    sgovInfoEl.textContent = distText(S.holdings["SGOV"], S.scen["中性"].sgov, S.sgovRefund) + "還貸會逐月賣出本金，配息隨之減少。";
+  }
   var bndInfoEl = null;
   function updateBndInfo() {
     if (!bndInfoEl) return;
@@ -239,7 +253,7 @@
     var pct = stk + v > 0 ? v / (stk + v) * 100 : 0;
     bndInfoEl.textContent = "約 " + Math.round(v * CFMModel.FXk / S.fx).toLocaleString() + " 美元（市值 ÷ 匯率）；目前佔股債部位 " + pct.toFixed(1) + "%" +
       (S.minBondPct > 0 ? "（下限 " + S.minBondPct + "%" + (pct < S.minBondPct - 1e-9 ? "，第 1 年底會先賣股票補足" : "") + "）" : "") +
-      "。報酬為含息總報酬，利息留在部位內，於「情境假設」頁設定。";
+      "。" + distText(v, S.scen["中性"].bndYield, S.bndRefund);
   }
   function buildBndInputs() {
     var container = document.getElementById("bndInputs");
@@ -253,6 +267,10 @@
       id: "g_minbond", label: "債券最低比例%（每年檢視）", value: S.minBondPct, min: 0, max: 100, step: 5, decimals: 0,
       formatDisplay: function (v) { return v > 0 ? String(v) : "關閉"; },
       onChange: function (v) { S.minBondPct = v; updateBndInfo(); scheduleRecalc(); }
+    }).el);
+    container.appendChild(createStepperInput({
+      id: "g_bndrefund", label: "預扣稅隔年退回%", value: S.bndRefund, min: 0, max: 100, step: 5, decimals: 1,
+      onChange: function (v) { S.bndRefund = v; updateBndInfo(); scheduleRecalc(); }
     }).el);
     var info = document.createElement("p");
     info.className = "small ko-info";
@@ -533,15 +551,22 @@
     container.innerHTML = "";
     var configs = [
       { id: "h_SGOV", label: "市值(萬)", value: S.holdings["SGOV"], min: 0, step: 10, decimals: 0,
-        onChange: function (v) { S.holdings["SGOV"] = v; scheduleRecalc(); } },
+        onChange: function (v) { S.holdings["SGOV"] = v; updateSgovInfo(); scheduleRecalc(); } },
       { id: "g_lm", label: "貸款月付(萬)", value: S.loanMonthly, min: 0, step: 0.1, decimals: 4,
         onChange: function (v) { S.loanMonthly = v; scheduleRecalc(); } },
       { id: "g_ly", label: "貸款年限(年)", value: S.loanYears, min: 0, max: CFMWithdrawal.MAX_YEARS, step: 1, decimals: 0,
-        onChange: function (v) { S.loanYears = v; scheduleRecalc(); } }
+        onChange: function (v) { S.loanYears = v; scheduleRecalc(); } },
+      { id: "g_sgovrefund", label: "預扣稅隔年退回%", value: S.sgovRefund, min: 0, max: 100, step: 5, decimals: 1,
+        onChange: function (v) { S.sgovRefund = v; updateSgovInfo(); scheduleRecalc(); } }
     ];
     configs.forEach(function (cfg) {
       container.appendChild(createStepperInput(cfg).el);
     });
+    var info = document.createElement("p");
+    info.className = "small ko-info";
+    sgovInfoEl = info;
+    container.appendChild(info);
+    updateSgovInfo();
   }
 
   function buildReserveInputs() {
@@ -563,7 +588,9 @@
     container.innerHTML = "";
     var configs = [
       { id: "g_fx", label: "匯率 USD/TWD", value: S.fx, min: 0.01, step: 0.1, decimals: 2,
-        onChange: function (v) { S.fx = v; syncKoHoldingValue(); updateKoInfo(); updateBndInfo(); scheduleRecalc(); } }
+        onChange: function (v) { S.fx = v; syncKoHoldingValue(); updateKoInfo(); updateBndInfo(); scheduleRecalc(); } },
+      { id: "g_ustax", label: "美國股息預扣稅%", value: S.usWithholding, min: 0, max: 100, step: 5, decimals: 1,
+        onChange: function (v) { S.usWithholding = v; updateBndInfo(); updateSgovInfo(); scheduleRecalc(); } }
     ];
     configs.forEach(function (cfg) {
       container.appendChild(createStepperInput(cfg).el);
@@ -575,12 +602,13 @@
     var oldRows = table.querySelectorAll("tr.r");
     oldRows.forEach(function (r) { r.remove(); });
 
-    // 欄位順序需與 index.html 的表頭一致：ETF、2887、SPCX、BND、SGOV、每口價格。
+    // 欄位順序需與 index.html 的表頭一致：ETF、2887、SPCX、BND 總報酬、BND 配息率、SGOV、每口價格。
     var configs = [
       { key: "etf", min: -100, max: 100, step: 0.5, decimals: 1 },
       { key: "tw", min: -100, max: 100, step: 0.5, decimals: 1 },
       { key: "ko", min: -100, max: 100, step: 0.5, decimals: 1 },
       { key: "bnd", min: -100, max: 100, step: 0.5, decimals: 1 },
+      { key: "bndYield", min: 0, max: 100, step: 0.1, decimals: 2 },
       { key: "sgov", min: 0, max: 100, step: 0.1, decimals: 1 },
       { key: "callPricePerShare", min: 0, max: null, step: 0.1, decimals: 2 }
     ];
@@ -617,6 +645,7 @@
       "歷史抽樣<br><span class=\"small\">年化 " + hs.tw.toFixed(1) + "%</span>",
       "KO 歷史代替<br><span class=\"small\">年化 " + hs.ko.toFixed(1) + "%</span>",
       "歷史抽樣<br><span class=\"small\">年化 " + hs.bnd.toFixed(1) + "%</span>",
+      "歷史抽樣<br><span class=\"small\">平均 " + (CFMHistory.HIST.reduce(function (a, h) { return a + h.bndYield; }, 0) / CFMHistory.HIST.length).toFixed(1) + "%</span>",
       "同中性", "同中性"];
     cells.forEach(function (html, i) {
       var td = document.createElement("td");
@@ -925,7 +954,7 @@
       if (allUp && (S.holdings["BND"] || 0) > 0) {
         var bondNote = document.createElement("p");
         bondNote.className = "small bear-note";
-        bondNote.textContent = "📉 債券優先規則（前一年大盤下跌 → 先賣 BND）已啟用，但此情境每年大盤報酬固定為正數，因此一律先賣股票，BND 只在股票都賣完後才動用。";
+        bondNote.textContent = "📉 債券優先規則（前一年大盤下跌 → 先賣 BND）已啟用，但此情境每年大盤報酬固定為正數，因此一律先賣股票，BND 只在股票都賣完後才賣出（每月配息仍照常撥入生活費）。";
         block.appendChild(bondNote);
       }
 
@@ -935,21 +964,22 @@
       p1.textContent = "各投資池對應現金流（萬/年）";
       block.appendChild(p1);
 
-      var tot = { shortfall: 0, etfWd: 0, wd2887: 0, div2887: 0, call: 0, resInt: 0, usedRes: 0, living: 0, loanPay: 0, koWd: 0, bndWd: 0, sgovLoan: 0, bndLoan: 0, resLoan: 0, loanStock: 0 };
+      var hasReinvest = rows.some(function (x) { return x.distReinvest > 0.05; });
+      var tot = { sgovNet: 0, bndNet: 0, taxRefund: 0, distReinvest: 0, shortfall: 0, etfWd: 0, wd2887: 0, div2887: 0, call: 0, resInt: 0, usedRes: 0, living: 0, loanPay: 0, koWd: 0, bndWd: 0, sgovLoan: 0, bndLoan: 0, resLoan: 0, loanStock: 0 };
       var gkOn = rows.some(function (x) { return x.gkWr !== null && x.gkWr !== undefined; });
       var GK_LABEL = { "": "—", freeze: "凍結通膨", cut: "−" + S.gkAdjust + "%", "freeze+cut": "凍結 −" + S.gkAdjust + "%", raise: "+" + S.gkAdjust + "%" };
-      var rowsHtml = "<tr><th>年</th><th>" + (gkOn ? "GK<br>月生活費" : "月生活費<br>目標") + "</th>" + (gkOn ? "<th>GK<br>調整</th><th>GK<br>提領率</th>" : "") + "<th>目標<br>提領率</th><th>2887<br>提領</th><th>0050+006208<br>提領</th><th>" + STOCK_NAME + "<br>提領</th><th>BND<br>提領</th><th>2887<br>現金股利</th><th>" + STOCK_NAME + "<br>Covered Call</th><th>備用金<br>利息</th><th>備用金<br>補缺口</th><th>生活費<br>合計</th><th>未達標<br>缺口</th><th>每年<br>還貸</th><th>SGOV→<br>還貸</th><th>BND→<br>還貸</th><th>備用金→<br>還貸</th><th>賣股→<br>還貸</th></tr>";
+      var rowsHtml = "<tr><th>年</th><th>" + (gkOn ? "GK<br>月生活費" : "月生活費<br>目標") + "</th>" + (gkOn ? "<th>GK<br>調整</th><th>GK<br>提領率</th>" : "") + "<th>目標<br>提領率</th><th>2887<br>提領</th><th>0050+006208<br>提領</th><th>" + STOCK_NAME + "<br>提領</th><th>BND<br>提領</th><th>2887<br>現金股利</th><th>SGOV配息<br>(稅後)</th><th>BND配息<br>(稅後)</th><th>美國<br>退稅</th>" + (hasReinvest ? "<th>配息<br>再投入BND</th>" : "") + "<th>" + STOCK_NAME + "<br>Covered Call</th><th>備用金<br>利息</th><th>備用金<br>補缺口</th><th>生活費<br>合計</th><th>未達標<br>缺口</th><th>每年<br>還貸</th><th>SGOV→<br>還貸</th><th>BND→<br>還貸</th><th>備用金→<br>還貸</th><th>賣股→<br>還貸</th></tr>";
       rows.forEach(function (x) {
         var rc = x.etfRet < 0 ? ' class="neg"' : '';
         var uc = x.usedRes > 0 ? ' class="neg"' : '';
         rowsHtml += "<tr><td" + rc + ">" + x.yr + (x.bondFirst ? " 📉" : "") + (x.bear ? " 🐻" : "") + "</td><td>" + (x.target / 12).toFixed(2) + "</td>" +
           (gkOn ? "<td" + (/cut/.test(x.gkRule) ? ' class="neg"' : x.gkRule === "raise" ? ' class="pos"' : "") + ">" + GK_LABEL[x.gkRule || ""] + "</td><td>" + (x.gkWr !== null && isFinite(x.gkWr) ? (x.gkWr * 100).toFixed(1) + "%" : "—") + "</td>" : "") +
-          "<td" + (x.wr >= 1 ? ' class="neg"' : '') + "><strong>" + rateLabel(x) + "</strong></td><td>" + x.wd2887.toFixed(1) + "</td><td>" + x.etfWd.toFixed(1) + "</td><td>" + x.koWd.toFixed(1) + "</td><td>" + x.bndWd.toFixed(1) + "</td><td>" + x.div2887.toFixed(1) + "</td>" +
+          "<td" + (x.wr >= 1 ? ' class="neg"' : '') + "><strong>" + rateLabel(x) + "</strong></td><td>" + x.wd2887.toFixed(1) + "</td><td>" + x.etfWd.toFixed(1) + "</td><td>" + x.koWd.toFixed(1) + "</td><td>" + x.bndWd.toFixed(1) + "</td><td>" + x.div2887.toFixed(1) + "</td><td>" + x.sgovNet.toFixed(1) + "</td><td>" + x.bndNet.toFixed(1) + "</td><td>" + x.taxRefund.toFixed(1) + "</td>" + (hasReinvest ? "<td>" + (x.distReinvest > 0.05 ? "−" : "") + x.distReinvest.toFixed(1) + "</td>" : "") +
           "<td>" + x.call.toFixed(1) + "</td><td>" + x.resInt.toFixed(1) + "</td><td" + uc + ">" + x.usedRes.toFixed(1) + "</td>" +
           "<td><strong>" + x.living.toFixed(1) + "</strong></td><td" + (x.shortfall > 0.05 ? ' class="neg"' : '') + ">" + x.shortfall.toFixed(1) + "</td><td>" + x.loanPay.toFixed(1) + "</td><td>" + x.sgovLoan.toFixed(1) + "</td><td>" + x.bndLoan.toFixed(1) + "</td><td" + (x.resLoan > 0 ? ' class="neg"' : '') + ">" + x.resLoan.toFixed(1) + "</td><td" + (x.loanStock > 0 ? ' class="neg"' : '') + ">" + x.loanStock.toFixed(1) + "</td></tr>";
         Object.keys(tot).forEach(function (k) { tot[k] += x[k] || 0; });
       });
-      rowsHtml += "<tr><th>" + rows.length + "年合計</th><th>—</th>" + (gkOn ? "<th>減 " + rows.filter(function (x) { return /cut/.test(x.gkRule); }).length + "／加 " + rows.filter(function (x) { return x.gkRule === "raise"; }).length + " 次</th><th>—</th>" : "") + "<th>—</th><th>" + tot.wd2887.toFixed(0) + "</th><th>" + tot.etfWd.toFixed(0) + "</th><th>" + tot.koWd.toFixed(0) + "</th><th>" + tot.bndWd.toFixed(0) + "</th><th>" + tot.div2887.toFixed(0) + "</th>" +
+      rowsHtml += "<tr><th>" + rows.length + "年合計</th><th>—</th>" + (gkOn ? "<th>減 " + rows.filter(function (x) { return /cut/.test(x.gkRule); }).length + "／加 " + rows.filter(function (x) { return x.gkRule === "raise"; }).length + " 次</th><th>—</th>" : "") + "<th>—</th><th>" + tot.wd2887.toFixed(0) + "</th><th>" + tot.etfWd.toFixed(0) + "</th><th>" + tot.koWd.toFixed(0) + "</th><th>" + tot.bndWd.toFixed(0) + "</th><th>" + tot.div2887.toFixed(0) + "</th><th>" + tot.sgovNet.toFixed(0) + "</th><th>" + tot.bndNet.toFixed(0) + "</th><th>" + tot.taxRefund.toFixed(0) + "</th>" + (hasReinvest ? "<th>−" + tot.distReinvest.toFixed(0) + "</th>" : "") +
         "<th>" + tot.call.toFixed(0) + "</th><th>" + tot.resInt.toFixed(0) + "</th><th>" + tot.usedRes.toFixed(0) + "</th>" +
         "<th>" + tot.living.toFixed(0) + "</th><th>" + tot.shortfall.toFixed(0) + "</th><th>" + tot.loanPay.toFixed(0) + "</th><th>" + tot.sgovLoan.toFixed(0) + "</th><th>" + tot.bndLoan.toFixed(0) + "</th><th>" + tot.resLoan.toFixed(0) + "</th><th>" + tot.loanStock.toFixed(0) + "</th></tr>";
 
@@ -1014,6 +1044,7 @@
       reserveRate: S.reserveRate, shares2887Base: S.shares2887Base,
       dividendPerShare2887: S.dividendPerShare2887, stockDividendPerShare2887: S.stockDividendPerShare2887,
       koUsdAmount: S.koUsdAmount, koPriceUsd: S.koPriceUsd, scenario: scenario,
+      usWithholding: S.usWithholding, sgovRefund: S.sgovRefund, bndRefund: S.bndRefund,
       bearRule: bearRule(), bondFirstOnDown: true, gk: gkRule(), minBondPct: S.minBondPct, pessimistic: false
     };
   }
@@ -1105,6 +1136,7 @@
     renderHistCard();
     updateGkInfo(results);
     updateBndInfo();
+    updateSgovInfo();
   }
 
   function resetDefaults() {

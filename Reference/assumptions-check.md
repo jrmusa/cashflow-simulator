@@ -31,6 +31,17 @@ KO 30 日隱含波動率以約 17–18% 估算（alphaquery 僅有 2024-11 的 1
 - 樂觀情境全程達標，第 30 年淨值約 4,118 萬。
 - **30 年不出現缺口的最高月生活費**：中性約 7.6 萬、樂觀約 11.4 萬。月 10 萬目標只有樂觀情境能撐 30 年。
 
+## 3b. SGOV / BND 配息（2026-12-26 補充）
+
+| 項目 | 數據 | 模型預設 | 來源 |
+|---|---|---|---|
+| BND 近 12 個月配息率 | 約 4.17%（2.97 美元/股，每月配息） | 中性 3.5%、樂觀 4.2% | [StockAnalysis](https://stockanalysis.com/etf/bnd/dividend/) |
+| SGOV 近 12 個月配息率 | 約 3.62%（每月配息） | 中性 3.0%、樂觀 3.65% | [Schwab](https://www.schwab.wallst.com/Prospect/Research/etfs/summary.asp?symbol=sgov) |
+| BND 各年配息率 2008–2025 | 2.06%–4.65% | 歷史推演逐年採用 | [Lazy Portfolio ETF](http://www.lazyportfolioetf.com/etf/vanguard-total-bond-market-bnd-dividend-yield/) |
+| 預扣稅與退稅 | 先扣 30%，隔年退回：SGOV 100%、BND 約 90–92.5% | 30%、100%、90% | [部落格整理](https://uptogo.com.tw/財經/firstrade-的股息會被扣稅嗎/)（非官方，依券商與年度而異） |
+
+中性的 BND 配息率刻意設為等於總報酬 3.5%（價格持平），而非現況 4.2%；否則等於假設價格連跌 30 年。
+
 ## 4. 仍未納入模型的風險
 
 - **稅**：2887 現金股利併入綜所得稅，另有二代健保補充保費 2.11%；配股以面額計入所得；KO 股息美國預扣 30%；0050／006208 股利同樣有補充保費。

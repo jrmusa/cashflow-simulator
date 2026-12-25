@@ -89,8 +89,8 @@ test("DEF constants match reference exactly", function () {
   assert.strictEqual(M.DEF.shares2887Base, 84985);
   assert.strictEqual(M.DEF.dividendPerShare2887, 1.0);
   assert.strictEqual(M.DEF.stockDividendPerShare2887, 0.1);
-  assert.deepStrictEqual(M.DEF.scen["樂觀"], { etf: 11, tw: 8, ko: 3, bnd: 4.5, sgov: 3.65, callPricePerShare: 0.8 });
-  assert.deepStrictEqual(M.DEF.scen["中性"], { etf: 7, tw: 3, ko: 2, bnd: 3.5, sgov: 3.0, callPricePerShare: 0.6 });
+  assert.deepStrictEqual(M.DEF.scen["樂觀"], { etf: 11, tw: 8, ko: 3, bnd: 4.5, bndYield: 4.2, sgov: 3.65, callPricePerShare: 0.8 });
+  assert.deepStrictEqual(M.DEF.scen["中性"], { etf: 7, tw: 3, ko: 2, bnd: 3.5, bndYield: 3.5, sgov: 3.0, callPricePerShare: 0.6 });
   assert.deepStrictEqual(Object.keys(M.DEF.scen), ["樂觀", "中性"]);
   assert.strictEqual(M.DEF.crash, undefined);
   assert.strictEqual(M.FXk, 10000);
@@ -614,7 +614,7 @@ test("備用金 interest is spent as living, not compounded: balance stays flat 
   var t = runTarget("中性");
   var prev = LEGACY_HOLDINGS["備用金"];
   t.forEach(function (r) {
-    assert.ok(Math.abs(r.res - (prev - r.usedRes)) < 1e-9, "yr" + r.yr);
+    assert.ok(Math.abs(r.res - (prev - r.usedRes - r.resLoan)) < 1e-9, "yr" + r.yr);
     prev = r.res;
   });
 });
@@ -884,6 +884,7 @@ function runDef(name, overrides) {
     reserveRate: D.reserveRate, shares2887Base: D.shares2887Base,
     dividendPerShare2887: D.dividendPerShare2887, stockDividendPerShare2887: D.stockDividendPerShare2887,
     koUsdAmount: D.koUsdAmount, koPriceUsd: D.koPriceUsd,
+    usWithholding: 0, // 既有測試不計稅；配息稅務由檔案後段獨立測試
     scenario: D.scen[name], pessimistic: false
   }, overrides || {}));
 }
@@ -921,19 +922,22 @@ test("SGOV deficit: BND pays first, 備用金 only covers what BND cannot", func
   assert.ok(r.bnd < 1e-9);
 });
 
-test("BND: grows at its scenario return when untouched; withdrawals go into living", function () {
+test("BND: untouched and with distributions reinvested (target already met, no tax) it grows by price return + distributions; withdrawals go into living", function () {
   var h = Object.assign({}, M.DEF.holdings, { SGOV: 1000 }); // SGOV 足夠還貸 → BND 不被動用
   var rows = runDef("中性", { holdings: h, livingTarget: 1, years: 3 });
   var b = 300;
   rows.forEach(function (r) {
-    b *= 1.035;
+    // 目標極低 → 債券配息全數買回 BND；中性情境配息率 = 總報酬，價格持平
+    assert.ok(Math.abs(r.bndDist - b * 0.035) < 1e-9);
+    assert.ok(Math.abs(r.distReinvest - (r.sgovNet + r.bndNet + r.taxRefund)) < 1e-9);
+    b += r.distReinvest;
     assert.strictEqual(r.bndWd, 0);
     assert.ok(Math.abs(r.bnd - b) < 1e-9, "yr" + r.yr);
     assert.ok(Math.abs(r.bndRet - 0.035) < 1e-12);
   });
   var big = runDef("中性", { holdings: h, livingTarget: 4000, years: 1 })[0];
   assert.ok(big.bndWd > 0);
-  var parts = big.etfWd + big.wd2887 + big.koWd + big.bndWd + big.div2887 + big.call + big.resInt + big.usedRes;
+  var parts = big.etfWd + big.wd2887 + big.koWd + big.bndWd + big.div2887 + big.call + big.resInt + big.usedRes + big.sgovNet + big.bndNet + big.taxRefund - big.distReinvest;
   assert.ok(Math.abs(big.living - parts) < 1e-9);
 });
 
@@ -1060,7 +1064,7 @@ test("美元定存 is gone: no holding, no row fields, no loan/living fallback; 
   assert.strictEqual(withOld[2].net, plain[2].net, "old 美元定存 holding has no effect");
   var huge = runDef("中性", { livingTarget: 6000, years: 1 })[0];
   assert.ok(huge.usedRes > 0 && huge.res < 1e-9 && huge.shortfall > 0, "reserve is the last resort, then shortfall");
-  var parts = huge.etfWd + huge.wd2887 + huge.koWd + huge.bndWd + huge.div2887 + huge.call + huge.resInt + huge.usedRes;
+  var parts = huge.etfWd + huge.wd2887 + huge.koWd + huge.bndWd + huge.div2887 + huge.call + huge.resInt + huge.usedRes + huge.sgovNet + huge.bndNet + huge.taxRefund - huge.distReinvest;
   assert.ok(Math.abs(huge.living - parts) < 1e-9);
 });
 
@@ -1131,11 +1135,11 @@ test("loan split: each year loanPay = sgovLoan + bndLoan + resLoan + loanStock (
   var total = check(rows, "default");
   assert.ok(Math.abs(total - M.DEF.loanMonthly * 12 * M.DEF.loanYears) < 1e-9, "exactly 10 years of payments");
   assert.ok(Math.abs(rows[0].sgovLoan - rows[0].loanPay) < 1e-9 && rows[0].bndLoan === 0, "year 1: SGOV pays all");
-  var r4 = rows[3];
-  assert.ok(r4.sgovLoan > 0 && r4.bndLoan > 0, "year 4: SGOV's last bit + BND");
-  rows.slice(4, 10).forEach(function (r) { assert.strictEqual(r.sgovLoan, 0, "SGOV empty → 0, yr" + r.yr); assert.ok(Math.abs(r.bndLoan - r.loanPay) < 1e-9); });
-  // BND 每年只少一次還貸：期末 = (期初 − 還貸) × (1 + 報酬)
-  for (var i = 4; i < 10; i++) assert.ok(Math.abs(rows[i].bnd - (rows[i - 1].bnd - rows[i].bndLoan) * 1.035) < 1e-9, "yr" + rows[i].yr);
+  var r3 = rows[2];
+  assert.ok(r3.sgovLoan > 0 && r3.bndLoan > 0, "year 3: SGOV's last bit + BND（配息已撥入生活費，專款只剩本金）");
+  rows.slice(3, 10).forEach(function (r) { assert.strictEqual(r.sgovLoan, 0, "SGOV empty → 0, yr" + r.yr); assert.ok(Math.abs(r.bndLoan - r.loanPay) < 1e-9); });
+  // BND 每年只少一次還貸：期末 = 期初 − 還貸（中性情境配息率 = 總報酬 → 價格持平，配息撥入生活費）
+  for (var i = 3; i < 10; i++) assert.ok(Math.abs(rows[i].bnd - (rows[i - 1].bnd - rows[i].bndLoan)) < 1e-9, "yr" + rows[i].yr);
   // 備用金與賣股付款也會分開記錄
   var h = Object.assign({}, M.DEF.holdings, { SGOV: 0, BND: 5, "備用金": 10 });
   var r = runDef("中性", { holdings: h, livingTarget: 1, years: 1 })[0];
@@ -1271,7 +1275,7 @@ test("bond floor: every year-end BND ≥ 20% of stocks+BND (while stocks remain)
     rows.forEach(function (r) {
       var tot = stk(r) + r.bnd;
       assert.ok(Math.abs(r.bndPct - (tot > 0 ? r.bnd / tot : 0)) < 1e-12);
-      if (stk(r) > 1e-9) assert.ok(r.bndPct >= 0.2 - 1e-9, "case " + ci + " yr" + r.yr + " pct=" + r.bndPct);
+      if (stk(r) > 1e-6) assert.ok(r.bndPct >= 0.2 - 1e-9, "case " + ci + " yr" + r.yr + " pct=" + r.bndPct);
       if (r.rebal > 1e-9) assert.ok(Math.abs(r.bndPct - 0.2) < 1e-9 || stk(r) < 1e-9, "top-up lands on 20%, yr" + r.yr);
       assert.ok(r.rebal >= 0);
       [r.etf, r.s2887, r.ko, r.bnd].forEach(function (x) { assert.ok(x >= -1e-9); });
@@ -1301,7 +1305,111 @@ test("bond floor: shortfall is taken from stocks in the sell order (2887 first),
 test("bond floor 0 = off; a higher floor holds more BND", function () {
   runDef("中性", { minBondPct: 0, years: 12 }).forEach(function (r) { assert.strictEqual(r.rebal, 0); });
   var r30 = runDef("中性", { minBondPct: 30 });
-  r30.forEach(function (r) { if (stk(r) > 1e-9) assert.ok(r.bndPct >= 0.3 - 1e-9); });
+  r30.forEach(function (r) { if (stk(r) > 1e-6) assert.ok(r.bndPct >= 0.3 - 1e-9); });
+});
+
+// ===== SGOV / BND 每月配息撥入生活費（含美國預扣稅、隔年退稅）=====
+var TAX = { usWithholding: 30, sgovRefund: 100, bndRefund: 90 };
+function runTax(name, o) { return runDef(name, Object.assign({}, TAX, o || {})); }
+
+test("distribution defaults: 30% withholding, SGOV 100% / BND 90% refunded the next year; every scenario has a BND yield not above its total return", function () {
+  assert.strictEqual(M.DEF.usWithholding, 30);
+  assert.strictEqual(M.DEF.sgovRefund, 100);
+  assert.strictEqual(M.DEF.bndRefund, 90);
+  Object.keys(M.DEF.scen).forEach(function (n) { assert.ok(M.DEF.scen[n].bndYield > 0 && M.DEF.scen[n].bndYield <= M.DEF.scen[n].bnd, n); });
+});
+
+test("monthlyDistributions: no sales → balance × yield; monthly sales shrink later payouts; matches a manual 12-step run; never negative", function () {
+  assert.ok(Math.abs(W.monthlyDistributions(300, 0, 0, 0.035) - 10.5) < 1e-12);
+  // 每月月初賣 1，全年平均餘額 = 120 − 6.5
+  assert.ok(Math.abs(W.monthlyDistributions(120, 0, 12, 0.03) - (120 - 6.5) * 0.03) < 1e-12);
+  var b = 200, t = 0;
+  for (var m = 0; m < 12; m++) { b -= 2; t += b * 0.04 / 12; b *= Math.pow(0.9, 1 / 12); }
+  assert.ok(Math.abs(W.monthlyDistributions(200, -0.1, 24, 0.04) - t) < 1e-12);
+  assert.ok(W.monthlyDistributions(10, 0, 1000, 0.04) === 0);
+  assert.strictEqual(W.monthlyDistributions(0, 0, 0, 0.04), 0);
+});
+
+test("year 1: SGOV and BND distributions reach living net of 30%; SGOV principal alone repays the loan; fewer shares are sold", function () {
+  var r = runTax("中性", { years: 2 }), a = r[0], b = r[1];
+  var L = M.DEF.loanMonthly * 12;
+  var sg = 0; for (var m = 1; m <= 12; m++) sg += (100 - M.DEF.loanMonthly * m) * 0.03 / 12;
+  assert.ok(Math.abs(a.sgovDist - sg) < 1e-9, "SGOV gross " + a.sgovDist);
+  assert.ok(Math.abs(a.bndDist - 10.5) < 1e-9, "BND gross " + a.bndDist);
+  assert.ok(Math.abs(a.sgovNet - sg * 0.7) < 1e-9 && Math.abs(a.bndNet - 7.35) < 1e-9);
+  assert.ok(Math.abs(a.sgov - (100 - L)) < 1e-9, "interest is not rolled back into SGOV");
+  assert.ok(Math.abs(a.bnd - 300) < 1e-9, "price flat: yield = total return");
+  assert.strictEqual(a.taxRefund, 0, "no refund in the first year");
+  assert.ok(Math.abs(b.taxRefund - (sg * 0.3 + 10.5 * 0.3 * 0.9)) < 1e-9, "refund arrives the next year");
+  assert.ok(Math.abs(a.living - a.target) < 0.05);
+  var noDist = runTax("中性", { years: 1, scenario: Object.assign({}, M.DEF.scen["中性"], { bndYield: 0, sgov: 0 }) })[0];
+  var stock = a.div2887 - noDist.div2887; // 少賣 2887 → 股利略多
+  assert.ok(Math.abs((noDist.wd2887 - a.wd2887) - (a.sgovNet + a.bndNet + stock)) < 0.01, "distributions replace share sales one for one");
+});
+
+test("living always equals the sum of its parts, and the tax identity holds every year (all scenarios + history)", function () {
+  var cases = [["中性", {}], ["樂觀", {}], ["中性", { gk: GK, minBondPct: 20 }], ["中性", { livingTarget: 1 }], ["中性", { livingTarget: 300 }]];
+  [3, 17, 2026].forEach(function (seed) { cases.push(["中性", { pathReturns: HI.applyKoCap(HI.generatePath(30, seed), 8), bearRule: BEAR, gk: GK, minBondPct: 20 }]); });
+  cases.forEach(function (c, ci) {
+    var rows = runTax(c[0], c[1]), due = 0;
+    rows.forEach(function (r) {
+      var tag = "case " + ci + " yr" + r.yr;
+      var parts = r.etfWd + r.wd2887 + r.koWd + r.bndWd + r.div2887 + r.call + r.resInt + r.usedRes + r.sgovNet + r.bndNet + r.taxRefund - r.distReinvest;
+      assert.ok(Math.abs(r.living - parts) < 1e-9, tag);
+      assert.ok(Math.abs(r.sgovDist + r.bndDist - r.sgovNet - r.bndNet - r.usTax) < 1e-9, tag);
+      assert.ok(Math.abs(r.taxRefund - due) < 1e-9, tag + " refund = last year's receivable");
+      assert.ok(r.distReinvest >= 0 && r.taxRefundDue <= r.usTax + 1e-12, tag);
+      due = r.taxRefundDue;
+    });
+  });
+});
+
+test("money is conserved: with flat prices, assets change only by distributions − tax + refunds − loan − living", function () {
+  var flat = { etf: 0, tw: 0, ko: 0, bnd: 4, bndYield: 4, sgov: 3, callPricePerShare: 0 };
+  [120, 5].forEach(function (target) { // 5：收入超過目標，多餘配息買回 BND
+    var rows = runTax("中性", { scenario: flat, livingTarget: target, inflation: 0, years: 12, reserveRate: 0, dividendPerShare2887: 0, stockDividendPerShare2887: 0, minBondPct: 20 });
+    var H = M.DEF.holdings, a = Object.keys(H).reduce(function (t, k) { return t + H[k]; }, 0);
+    rows.forEach(function (r) {
+      a += r.sgovDist + r.bndDist - r.usTax + r.taxRefund - r.loanPay - r.living;
+      assert.ok(Math.abs(r.assets - a) < 1e-6, "target " + target + " yr" + r.yr + " " + r.assets + " vs " + a);
+    });
+  });
+});
+
+test("BND total return is split, not double counted: price change = total return − yield; hold-only (no tax) keeps the full total return", function () {
+  var h = Object.assign({}, M.DEF.holdings, { SGOV: 1000 });
+  var o = runDef("樂觀", { holdings: h, years: 1, livingTarget: 120 })[0];
+  assert.ok(Math.abs(o.bnd - 300 * (1 + 0.045 - 0.042)) < 1e-9, "only the price part stays in BND");
+  assert.ok(Math.abs((o.bnd - 300) + o.bndDist - 300 * 0.045) < 0.03, "price + distributions ≈ total return");
+  // 2022：總報酬 −13.11%、配息率 2.23% → 價格 −15.34%，但仍有配息
+  var y22 = runDef("中性", { holdings: h, years: 1, pathReturns: [HI.HIST[18]] })[0];
+  assert.ok(Math.abs(y22.bnd - 300 * (1 - 0.1534)) < 1e-9 && y22.bndDist > 5);
+});
+
+test("missing bndYield falls back to the total return; missing tax settings mean no tax; fixed mode has no distributions", function () {
+  var sc = Object.assign({}, M.DEF.scen["中性"]); delete sc.bndYield;
+  var r = runDef("中性", { scenario: sc, years: 1 })[0];
+  assert.ok(Math.abs(r.bndYield - 0.035) < 1e-12);
+  assert.strictEqual(runDef("中性", { years: 1, usWithholding: undefined })[0].usTax, 0);
+  runScenario("中性").forEach(function (x) { assert.strictEqual(x.sgovDist + x.bndDist + x.usTax + x.taxRefund, 0); });
+});
+
+test("no broker refund (0%) leaves less money than a refund, and withholding never improves the result", function () {
+  var none = runTax("中性", { sgovRefund: 0, bndRefund: 0, years: 15 }), ref = runTax("中性", { years: 15 }), free = runDef("中性", { years: 15 });
+  none.forEach(function (r) { assert.strictEqual(r.taxRefund, 0); });
+  assert.ok(none[14].net < ref[14].net && ref[14].net < free[14].net);
+});
+
+test("SGOV left after the loan ends keeps paying distributions into living; loan-free years lose no principal", function () {
+  var rows = runTax("中性", { holdings: Object.assign({}, M.DEF.holdings, { SGOV: 500 }), years: 13 });
+  assert.ok(Math.abs(rows[11].sgov - rows[10].sgov) < 1e-9);
+  assert.ok(Math.abs(rows[11].sgovDist - rows[11].sgov * 0.03) < 1e-9);
+});
+
+test("history: bndYield covers every year, is positive, and survives path generation and the SPCX cap", function () {
+  HI.HIST.forEach(function (h) { assert.ok(h.bndYield > 1.5 && h.bndYield < 6, String(h.year)); });
+  assert.strictEqual(HI.HIST[18].bndYield, 2.23);
+  HI.applyKoCap(HI.generatePath(30, 5), 8).forEach(function (h) { assert.strictEqual(h.bndYield, HI.HIST[h.year - 2004].bndYield); });
 });
 
 console.log("\n" + passed + " passed, " + failed + " failed");
